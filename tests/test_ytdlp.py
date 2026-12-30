@@ -1,0 +1,217 @@
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).parents[1]))
+from app import formats, ytdlp
+
+ID = "jNQXAC9IVRw"
+CANONICAL = f"https://www.youtube.com/watch?v={ID}"
+
+
+@pytest.mark.parametrize("url", [
+    f"https://www.youtube.com/watch?v={ID}",
+    f"http://youtube.com/watch?v={ID}",
+    f"https://m.youtube.com/watch?v={ID}&t=10s",
+    f"https://music.youtube.com/watch?v={ID}",
+    f"https://www.youtube.com/watch?v={ID}&list=PL123&index=2",
+    f"https://www.youtube.com/shorts/{ID}?feature=share",
+    f"https://www.youtube.com/live/{ID}",
+    f"https://youtu.be/{ID}?si=abc",
+    f"  https://YouTube.com/watch?v={ID}\n",
+])
+def test_accepted(url):
+    assert ytdlp.normalize_url(url) == CANONICAL
+
+
+@pytest.mark.parametrize("url", [
+    "", "bonjour", ID,
+    f"https://youtube.com.evil.com/watch?v={ID}",
+    "http://127.0.0.1", f"http://127.0.0.1/watch?v={ID}",
+    f"https://youtube.com@evil.com/watch?v={ID}",
+    f"https://user:pass@youtube.com/watch?v={ID}",
+    f"https://youtube.com:8080/watch?v={ID}",
+    f"ftp://youtube.com/watch?v={ID}",
+    f"file:///watch?v={ID}",
+    "https://www.youtube.com/watch?v=court",
+    f"https://www.youtube.com/watch?v={ID}x",
+    f"https://www.youtube.com/watch?v={ID}%0A",
+    "https://youtu.be/--exec=touch",
+    "https://www.youtube.com/playlist?list=PL123",
+    "https://www.youtube.com/watch?list=PL123",
+    "https://www.youtube.com/@chaine",
+    "http://[youtube.com",
+])
+def test_rejected(url):
+    assert ytdlp.normalize_url(url) is None
+
+
+@pytest.mark.parametrize("url, expected", [
+    ("http://soundcloud.com/a/b", "https://soundcloud.com/a/b"),
+    ("https://www.tiktok.com/@a/video/1?x=1#frag", "https://www.tiktok.com/@a/video/1?x=1"),
+    ("https://X.com/a/status/1", "https://x.com/a/status/1"),
+])
+def test_other_sites(url, expected):
+    assert ytdlp.normalize_url(url) == expected
+
+
+@pytest.mark.parametrize("url", [
+    "https://eviltiktok.com/x", "https://tiktok.com.evil.com/x", "https://tiktok.com@evil.com/x",
+    "https://evil.com/.tiktok.com", "https://evil.com?.tiktok.com", "https://evil.com#.tiktok.com",
+    "https://user@www.tiktok.com/x", "https://127.0.0.1:80/.tiktok.com", "https://a:80@.tiktok.com/x",
+    "https://www.tiktok.com:22/x", "https://example.com/video",
+])
+def test_other_sites_rejected(url):
+    assert ytdlp.normalize_url(url) is None
+
+
+@pytest.mark.parametrize("fmt, quality, ok", [
+    ("mp4", "max", True), ("mp4", "1080", True), ("mp3", "192", True),
+    ("m4a", None, True), ("wav", None, True),
+    ("mp4", "192", False), ("mp3", None, False), ("flac", None, True), ("avi", "max", False), ("exe", None, False),
+    (None, None, False), (["mp4"], "max", False), ("mp4", ["max"], False),
+])
+def test_choice(fmt, quality, ok):
+    assert ytdlp.valid_choice(fmt, quality) is ok
+
+
+def option(command, name):
+    return command[command.index(name) + 1]
+
+
+@pytest.mark.parametrize("fmt, quality, expected", [
+    ("mp4", "max", {"-S": "res,fps,vcodec:h264,acodec:aac,proto", "-f": "bv+ba/b[vcodec!=?none]/bv"}),
+    ("mp4", "1080", {"-S": "res:1080,fps,vcodec:h264,acodec:aac,proto", "--remux-video": "mp4"}),
+    ("mp4", "720", {"-S": "res:720,fps,vcodec:h264,acodec:aac,proto"}),
+    ("mp4", "480", {"-S": "res:480,fps,vcodec:h264,acodec:aac,proto"}),
+    ("mp3", "320", {"--audio-format": "mp3", "--audio-quality": "320K"}),
+    ("mp3", "192", {"--audio-format": "mp3", "--audio-quality": "192K"}),
+    ("mp3", "128", {"--audio-format": "mp3", "--audio-quality": "128K"}),
+    ("m4a", None, {"--audio-format": "m4a", "-f": "ba[ext=m4a]/ba/b"}),
+    ("wav", None, {"--audio-format": "wav", "-f": "ba/b"}),
+])
+def test_command(fmt, quality, expected):
+    command = ytdlp.build_command(CANONICAL, fmt, quality, "/data/x")
+    assert command[0] == "yt-dlp"
+    assert command[-2:] == ["--", CANONICAL]
+    assert option(command, "-P") == "/data/x"
+    assert option(command, "--use-extractors") == "default,-generic"
+    assert "--no-playlist" in command and "--ignore-config" in command
+    assert ("--embed-thumbnail" in command) is (fmt != "wav")
+    for name, value in expected.items():
+        assert option(command, name) == value
+
+
+@pytest.mark.parametrize("output, word", [
+    ("ERROR: [youtube] x: Sign in to confirm your age. This video may be...", "âge"),
+    ("ERROR: [youtube] x: Sign in to confirm you're not a bot.", "bloque"),
+    ("ERROR: [youtube] x: Sign in to confirm you’re not a bot.", "bloque"),
+    ("ERROR: unable to download video data: HTTP Error 403: Forbidden", "bloque"),
+    ("ERROR: HTTP Error 429: Too Many Requests", "bloque"),
+    ("ERROR: [youtube] x: This video is unavailable", "indisponible"),
+    ("ERROR: [youtube] x: Private video. Sign in if you've been granted access", "privée"),
+    ("ERROR: [youtube] x: This live event will begin in 3 hours.", "directs"),
+    ("ERROR: [youtube] x: Requested format is not available", "que du son"),
+    ("ERROR: [Reddit] x: Account authentication is required. Use --cookies", "connecté"),
+    ("ERROR: No suitable extractor found for URL https://x", "Aucune vidéo"),
+    ("ERROR: [soundcloud] 1: This video is DRM protected", "protégée"),
+    ("", "échoué"),
+])
+def test_errors(output, word):
+    assert word in ytdlp.translate_error(output)
+
+
+def test_rejection():
+    assert "directs" in ytdlp.rejection_error({"live_status": "is_live", "duration": None}, "mp4")
+    assert "3 heures" in ytdlp.rejection_error({"live_status": "not_live", "duration": 20000}, "mp4")
+
+
+def test_range_command():
+    def cut(start, end):
+        command = ytdlp.build_command(CANONICAL, "mp4", "720", "/data/x", start, end)
+        return option(command, "--download-sections"), option(command, "--break-match-filters")
+    assert cut(63.5, 75)[0] == "*63.5-75"
+    assert "duration>?63" in cut(63.5, 75)[1] and "duration<=" not in cut(63.5, 75)[1]
+    assert cut(None, 30)[0] == "*0-30"
+    assert cut(60, None)[0] == "*60-inf" and "duration<=?10860" in cut(60, None)[1]
+    # Audio : téléchargé en entier, puis coupé en local.
+    audio = ytdlp.build_command(CANONICAL, "mp3", "192", "/data/x", 60, 70)
+    assert "--download-sections" not in audio and "duration>?60" in option(audio, "--break-match-filters")
+    command = ytdlp.build_cut_command("/d/a.mp3", "/d/b.mp3", "mp3", 60, None)
+    assert option(command, "-ss") == "60" and "-to" not in command
+    assert option(ytdlp.build_cut_command("/d/a.mp3", "/d/b.mp3", "mp3", None, 5.5), "-to") == "5.5"
+
+
+@pytest.mark.parametrize("start, end, ok", [
+    (None, None, True), (0, 10, True), (5.5, None, True), (None, 10, True), (20000, 20060, True),
+    (10, 10, False), (10, 5, False), (-1, 5, False), ("1", 5, False), (True, 5, False),
+    (float("nan"), 5, False), (0, float("inf"), False), (0, 10801, False), (10**400, None, False),
+])
+def test_range(start, end, ok):
+    assert (ytdlp.range_error("mp4", start, end) is None) is ok
+
+
+def test_rejection_range():
+    assert "début" in ytdlp.rejection_error({"duration": 19}, "mp4", 60)
+
+
+def test_summary():
+    def video(res, size, w=None):
+        return {"vcodec": "h264", "acodec": "none", "height": res, "width": w or res * 2, "filesize": size}
+    sound = {"vcodec": "none", "acodec": "aac", "ext": "m4a", "tbr": 80, "asr": 44100}
+    data = ytdlp.summarize({"duration": 100, "thumbnail": "http://x", "formats": [
+        sound, video(720, 5_000_000), video(1080, 9_000_000, 608), video(2160, 50_000_000)]})
+    audio = 80 * 125 * 100
+    assert data["sizes"]["mp4"]["max"] == {"size": 50_000_000 + audio, "resolution": 2160}
+    assert data["sizes"]["mp4"]["1080"] == {"size": 9_000_000 + audio, "resolution": 608}
+    assert data["sizes"]["mp4"]["480"]["resolution"] == 608  # rien sous 480 : le plus petit
+    assert data["sizes"]["mp3"]["192"] == 2_400_000
+    assert data["sizes"]["m4a"] == audio and data["sizes"]["wav"] == 17_640_000
+    assert data["thumbnail"] is None and data["has_video"]
+
+
+def test_summary_audio_only():
+    data = ytdlp.summarize({"duration": 10, "formats": [{"vcodec": "none", "acodec": "mp3"}]})
+    assert not data["has_video"] and data["sizes"]["mp4"] == {}
+
+
+@pytest.mark.parametrize("fmt", formats.FORMATS)
+@pytest.mark.parametrize("clip", [(None, None), (5, 12)])
+def test_every_format_builds(fmt, clip):
+    spec = formats.FORMATS[fmt]
+    quality = spec.default
+    assert ytdlp.valid_choice(fmt, quality) and ytdlp.range_error(fmt, *clip) is None
+    command = ytdlp.build_command(CANONICAL, fmt, quality, "/data/x", *clip)
+    assert command[-2:] == ["--", CANONICAL] and all(isinstance(part, str) for part in command)
+    assert ("--no-embed-chapters" in command) is (clip != (None, None))
+    if formats.needs_conversion(fmt, clip != (None, None)):
+        convert = ytdlp.build_convert_command("/d/a", "/d/b", fmt, "h264", "aac", *clip)
+        assert convert[-1] == "file:/d/b"
+
+
+def test_conversion_limits():
+    assert ytdlp.range_error("mp4", 0, 3000) is None
+    assert "10 minutes" in ytdlp.range_error("avi", 0, 3000)
+    assert "30 secondes" in ytdlp.range_error("gif", 0, 31)
+    assert "duration<=?600" in option(ytdlp.build_command(CANONICAL, "avi", "720", "/d"), "--break-match-filters")
+    assert "duration<=?10800" in option(ytdlp.build_command(CANONICAL, "mov", "720", "/d"), "--break-match-filters")
+
+
+def test_copy_or_encode():
+    def codec(fmt, video, *clip):
+        return option(ytdlp.build_convert_command("a", "b", fmt, video, "aac", *clip), "-c:v")
+    assert codec("mov", "h264") == "copy" and codec("mov", "vp9") == "libx264"
+    assert codec("ts", "h264") == "copy" and codec("ts", "h264", 1, 5) == "libx264"
+    assert codec("avi", "h264") == "mpeg4"
+
+
+def test_probe_ignores_cover():
+    cover = {"codec_type": "video", "codec_name": "mjpeg", "disposition": {"attached_pic": 1}}
+    sound = {"codec_type": "audio", "codec_name": "opus"}
+    assert ytdlp.read_probe({"streams": [cover, sound], "format": {"duration": "3.5"}}) == (None, "opus", 3.5)
+
+
+def test_default_is_best_quality():
+    for spec in formats.FORMATS.values():
+        assert spec.default == (spec.qualities[0] if spec.qualities else None)

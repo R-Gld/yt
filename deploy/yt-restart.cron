@@ -1,0 +1,4 @@
+# Redémarre le conteneur chaque nuit à 5 h, ce qui met yt-dlp à jour.
+# À installer sous /etc/cron.d/yt-restart : cron ignore les noms contenant un point.
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+0 5 * * * root docker compose -f /opt/yt/compose.yml restart >/dev/null 2>&1

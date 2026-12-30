@@ -1,0 +1,31 @@
+services:
+  yt:
+    build: .
+    container_name: yt
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 15s
+    ports:
+      - "127.0.0.1:8095:8000"
+    volumes:
+      - data:/data
+    mem_limit: 2g
+    cpus: 2
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/healthz', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
+      start_interval: 2s
+
+volumes:
+  data:
