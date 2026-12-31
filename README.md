@@ -89,6 +89,8 @@ Replace `yt.example.com` with your own domain, here and in `deploy/yt.example.co
 
    Every 10 minutes, it installs the new release if there is one. Every night at 5:05, it also restarts the container, which updates yt-dlp, then downloads one video from each of 7 major sites and reports to Uptime Kuma. The paths assume `/opt/yt`.
 
+   Without cron or root access, set `NIGHTLY_RESTART=1` and `TZ=Europe/Paris` in `.env` instead: the app restarts itself between 4 and 5 am when nothing is downloading, which updates yt-dlp. It does not install new releases or check the sites.
+
 6. **Check**:
 
    ```sh

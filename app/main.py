@@ -1,7 +1,11 @@
 """Routes HTTP."""
 
+import asyncio
 import ipaddress
 import json
+import os
+import signal
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -42,10 +46,24 @@ manager = Manager()
 previews = Previews()
 
 
+async def restart_nightly() -> None:
+    """Redémarre entre 4 h et 5 h, hors téléchargement : entrypoint.sh met alors yt-dlp à jour."""
+    started = time.monotonic()
+    while True:
+        await asyncio.sleep(60)
+        active = any(job.status not in ("done", "error") for job in manager.jobs.values())
+        if time.localtime().tm_hour == 4 and time.monotonic() - started > 7200 and not active:
+            os.kill(os.getpid(), signal.SIGTERM)
+            return
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     await manager.start()
+    nightly = asyncio.create_task(restart_nightly()) if os.environ.get("NIGHTLY_RESTART") == "1" else None
     yield
+    if nightly:
+        nightly.cancel()
     await manager.stop()
 
 
