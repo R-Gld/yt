@@ -1,5 +1,7 @@
 # yt
 
+[![CI](https://github.com/R-Gld/yt/actions/workflows/ci.yml/badge.svg)](https://github.com/R-Gld/yt/actions/workflows/ci.yml)
+
 A small self-hosted web page to download video or audio in 25 formats, powered by yt-dlp and ffmpeg.
 It is meant to be public, with no password. The interface is in French.
 
@@ -30,10 +32,21 @@ Replace `yt.example.com` with your own domain, here and in `deploy/yt.example.co
 2. **Container**:
 
    ```sh
-   git clone git@github.com:R-Gld/yt.git /opt/yt
+   git clone https://github.com/R-Gld/yt.git /opt/yt
    cd /opt/yt
-   docker compose up -d --build
+   docker compose pull
+   docker compose up -d
    ```
+
+   This uses the prebuilt image, `ghcr.io/r-gld/yt` (amd64). To build from source instead: `docker compose up -d --build`.
+
+   | Tag | Content |
+   |---|---|
+   | `latest`, `1.2.3`, `1.2` | Releases (git tags `v*`) |
+   | `main` | Last commit of `main` that passed the tests |
+   | `sha-<commit>` | A given commit |
+
+   Set `IMAGE_TAG` in `.env` or the shell to pin a version, e.g. `IMAGE_TAG=1.1.0`.
 
 3. **Certificate**, with the certbot validation method of your choice:
 
@@ -64,7 +77,7 @@ Replace `yt.example.com` with your own domain, here and in `deploy/yt.example.co
 ## Operations
 
 - **A site stopped working?** Restart first, which updates yt-dlp: `docker compose restart`. The cron job does this every night at 5:00.
-- **Deploy a change**: `git pull && docker compose up -d --build`
+- **Update to the latest release**: `git pull && docker compose pull && docker compose up -d`
 - **Logs**: `docker compose logs -f`
 - **Limits**: durations are at the top of `app/formats.py` (3 hours by default). The rest is at the top of `app/jobs.py`: 50 GB per job, 30 GB always kept free, 20 jobs waiting, files kept for 30 minutes.
 - A restart drops running jobs and finished files that have not been downloaded yet.
@@ -74,6 +87,14 @@ Replace `yt.example.com` with your own domain, here and in `deploy/yt.example.co
 ```sh
 docker run --rm -v "$PWD:/w:ro" -w /w -e PYTHONDONTWRITEBYTECODE=1 python:3.13-slim \
   sh -c 'pip install -q pytest && pytest -q -p no:cacheprovider tests'
+```
+
+## Releasing
+
+Push a `v*` tag. GitHub Actions runs the tests, checks that the image starts, publishes it, then creates the release.
+
+```sh
+git tag -a v1.2.3 -m v1.2.3 && git push origin v1.2.3
 ```
 
 ## License

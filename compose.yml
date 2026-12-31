@@ -1,5 +1,7 @@
 services:
   yt:
+    # Image publiée : `docker compose pull`. Depuis les sources : `docker compose up -d --build`.
+    image: ghcr.io/r-gld/yt:${IMAGE_TAG:-latest}
     build: .
     container_name: yt
     restart: unless-stopped
