@@ -13,6 +13,8 @@ services:
       # Facultatif, à mettre dans .env : message à chaque téléchargement terminé.
       KCHAT_WEBHOOK_URL: ${KCHAT_WEBHOOK_URL:-}
       PUBLIC_URL: ${PUBLIC_URL:-}
+      # Facultatif : sonde Push d'Uptime Kuma, prévenue après le test de nuit.
+      KUMA_PUSH_URL: ${KUMA_PUSH_URL:-}
     volumes:
       - data:/data
     mem_limit: 2g

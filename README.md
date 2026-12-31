@@ -3,7 +3,7 @@
 [![CI](https://github.com/R-Gld/yt/actions/workflows/ci.yml/badge.svg)](https://github.com/R-Gld/yt/actions/workflows/ci.yml)
 
 A small self-hosted web page to download video or audio in 25 formats, powered by yt-dlp and ffmpeg.
-It is meant to be public, with no password. The interface is in French.
+It is meant to be public, with no password. The interface is in English and French, following the browser language.
 
 ## Supported sites
 
@@ -15,13 +15,14 @@ The list is `SITES` in `app/ytdlp.py`. It is closed on purpose: accepting any li
 
 ## Features
 
-- **Formats**: the catalogue is in `app/formats.py`, and the page is generated from it. MP4, MP3 and WAV have their own buttons, and the rest are under "Autre" (other). Each format defaults to its best quality. Formats that re-encode video are limited to 10 minutes and 1080p.
+- **Formats**: the catalogue is in `app/formats.py`, and the page is generated from it. MP4, MP3 and WAV have their own buttons, and the rest are under "Other". Each format defaults to its best quality. Formats that re-encode video are limited to 10 minutes and 1080p.
 - **Cover art**: embedded in MP4, MKV, MP3, M4A, FLAC, Opus and OGG files, except in MKV, Opus and OGG clips.
+- **Several downloads**: paste several links at once, separated by spaces or new lines. The list is kept in the browser, so it survives a page reload.
 - **Preview**: title, thumbnail, duration and estimated size of the link.
-- **Clips**: tick "Couper un extrait" and set a start and an end. For MP4, only that part is downloaded and it is cut without re-encoding, so older players may show a few extra seconds at the start.
+- **Clips**: tick "Cut a clip" and set a start and an end. For MP4, only that part is downloaded and it is cut without re-encoding, so older players may show a few extra seconds at the start.
 - **Chat notifications** (optional): a kChat or Mattermost message for each finished download, with the title, size, original link and a link to the file, which works for 30 minutes. No visitor information is included.
-- **Fair queue**: 3 downloads at a time overall and 1 per visitor, plus 2 waiting. A visitor is an IPv4 address or an IPv6 /64 network, read from the `X-Real-IP` header set by Apache.
-- **Android sharing**: open the site in Chrome, then ⋮ menu > "Add to Home screen" > "Install". "Téléchargeur" then appears in the Share menu.
+- **Fair queue**: 3 downloads at a time overall and 1 per visitor, with up to 10 per visitor including those waiting. Visitors take turns, so a long list does not block the others. A visitor is an IPv4 address or an IPv6 /64 network, read from the `X-Real-IP` header set by Apache.
+- **Android sharing**: open the site in Chrome, then ⋮ menu > "Add to Home screen" > "Install". The app then appears in the Share menu.
 - **iPhone sharing**: in the Shortcuts app, create a shortcut and turn on "Show in Share Sheet" (URL type). Add a "URL Encode" action on the shortcut input, then "Open URLs" with `https://yt.example.com/?url=` followed by the encoded text.
 
 ## Installation
@@ -56,6 +57,12 @@ Replace `yt.example.com` with your own domain, here and in `deploy/yt.example.co
    PUBLIC_URL=https://yt.example.com
    ```
 
+   For the nightly site check, create a "Push" monitor in Uptime Kuma with a heartbeat interval of 93600 seconds (26 hours) and add its address to `.env`:
+
+   ```sh
+   KUMA_PUSH_URL=https://kuma.example.com/api/push/...
+   ```
+
 3. **Certificate**, with the certbot validation method of your choice:
 
    ```sh
@@ -73,8 +80,10 @@ Replace `yt.example.com` with your own domain, here and in `deploy/yt.example.co
 5. **Cron** (the installed file name must not contain a dot, or cron ignores it):
 
    ```sh
-   sudo install -m 644 -o root -g root deploy/yt-restart.cron /etc/cron.d/yt-restart
+   sudo install -m 644 -o root -g root deploy/yt.cron /etc/cron.d/yt
    ```
+
+   Every 10 minutes, it installs the new release if there is one. Every night at 5:05, it also restarts the container, which updates yt-dlp, then downloads one video from each of 7 major sites and reports to Uptime Kuma. The paths assume `/opt/yt`.
 
 6. **Check**:
 
@@ -84,10 +93,12 @@ Replace `yt.example.com` with your own domain, here and in `deploy/yt.example.co
 
 ## Operations
 
-- **A site stopped working?** Restart first, which updates yt-dlp: `docker compose restart`. The cron job does this every night at 5:00.
-- **Update to the latest release**: `git pull && docker compose pull && docker compose up -d`
+- **A site stopped working?** Restart first, which updates yt-dlp: `docker compose restart`. The cron job does this every night.
+- **Updates** are automatic. They wait until no download is running and no finished file is still available. The nightly run waits one hour at most. Run `git pull && docker compose up -d` yourself when `compose.yml` or `deploy/` changes.
+- **Check the sites now**: `docker exec yt python -m app.check`
+- **Cron logs**: `journalctl -t yt-update`
 - **Logs**: `docker compose logs -f`
-- **Limits**: durations are at the top of `app/formats.py` (3 hours by default). The rest is at the top of `app/jobs.py`: 50 GB per job, 30 GB always kept free, 20 jobs waiting, files kept for 30 minutes.
+- **Limits**: durations are at the top of `app/formats.py` (3 hours by default). The rest is at the top of `app/jobs.py`: 50 GB per job, 30 GB always kept free, 50 jobs waiting, files kept for 30 minutes.
 - A restart drops running jobs and finished files that have not been downloaded yet.
 
 ## Tests

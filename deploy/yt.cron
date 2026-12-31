@@ -1,0 +1,6 @@
+# À installer sous /etc/cron.d/yt : cron ignore les noms contenant un point.
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+# Nouvelle version : installée dans les 10 minutes, quand rien n'est en cours.
+*/10 * * * * root /opt/yt/deploy/update.sh 2>&1 | logger -t yt-update
+# Chaque nuit : mise à jour de yt-dlp, puis test des sites.
+5 5 * * * root /opt/yt/deploy/update.sh nightly 2>&1 | logger -t yt-update

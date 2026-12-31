@@ -16,9 +16,9 @@ from . import formats, notify, ytdlp
 
 DATA = Path("/data")
 MAX_RUNNING = 3
-MAX_QUEUED = 20
+MAX_QUEUED = 50
 MAX_RUNNING_PER_CLIENT = 1
-MAX_ACTIVE_PER_CLIENT = 3  # en cours + en attente
+MAX_ACTIVE_PER_CLIENT = 10  # en cours + en attente
 MAX_PREVIEWS = 3
 MAX_PREVIEWS_PER_CLIENT = 2
 PREVIEW_TIMEOUT = 30
@@ -127,6 +127,7 @@ class Manager:
     def __init__(self) -> None:
         self.jobs: dict[str, Job] = {}  # par ordre d'arrivée
         self.running: set[Job] = set()
+        self.served: dict[str, float] = {}  # dernier démarrage par visiteur
         self.tasks: set[asyncio.Task] = set()
 
     async def start(self) -> None:
@@ -149,7 +150,15 @@ class Manager:
         task.add_done_callback(self.tasks.discard)
 
     def _waiting(self) -> list[Job]:
-        return [job for job in self.jobs.values() if job.status == "queued"]
+        """File dans l'ordre de passage : on alterne entre visiteurs, quel que soit
+        le nombre de liens de chacun."""
+        ahead = Counter(job.client for job in self.running)
+        order = []
+        for job in self.jobs.values():
+            if job.status == "queued":
+                order.append((ahead[job.client], self.served.get(job.client, 0), job))
+                ahead[job.client] += 1
+        return [job for *_, job in sorted(order, key=lambda entry: entry[:2])]
 
     def add(self, url: str, fmt: str, quality: str | None, client: str,
             start: float | None = None, end: float | None = None) -> Job:
@@ -168,8 +177,12 @@ class Manager:
 
     def public(self, job: Job) -> dict:
         position = self._waiting().index(job) + 1 if job.status == "queued" else None
+        expires_in = None
+        if job.status == "done":
+            expires_in = max(0, round(job.finished_at + KEEP_SECONDS - time.monotonic()))
         return {"id": job.id, "status": job.status, "progress": job.progress,
-                "position": position, "title": job.title, "error": job.error}
+                "position": position, "title": job.title, "error": job.error,
+                "expires_in": expires_in}
 
     async def cancel(self, job: Job) -> None:
         self.jobs.pop(job.id, None)
@@ -181,13 +194,14 @@ class Manager:
         await remove(job.folder)
 
     def _schedule(self) -> None:
-        """Lance les plus anciennes tâches possibles, une seule à la fois par client."""
+        """Lance les prochaines tâches possibles, une seule à la fois par visiteur."""
         for job in self._waiting():
             if len(self.running) >= MAX_RUNNING:
                 return
             if sum(other.client == job.client for other in self.running) < MAX_RUNNING_PER_CLIENT:
                 job.status = "downloading"
                 self.running.add(job)
+                self.served[job.client] = time.monotonic()
                 self._spawn(self._execute(job))
 
     async def _execute(self, job: Job) -> None:
@@ -383,6 +397,8 @@ class Manager:
                 if job.finished_at and job.finished_at < limit:
                     self.jobs.pop(job.id, None)
                     await remove(job.folder)
+            clients = {job.client for job in self.jobs.values()}
+            self.served = {key: at for key, at in self.served.items() if key in clients}
 
 
 class Previews:

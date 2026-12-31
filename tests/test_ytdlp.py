@@ -1,10 +1,11 @@
+import re
 import sys
 from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
-from app import formats, notify, ytdlp
+from app import check, formats, i18n, notify, ytdlp
 
 ID = "jNQXAC9IVRw"
 CANONICAL = f"https://www.youtube.com/watch?v={ID}"
@@ -229,3 +230,39 @@ def test_notification_is_safe():
     text = notify.message(title, "MP3", "", 1, "https://tiktok.com/@all/a)b", None, 30)
     assert "@all" not in text and "](https://evil" not in text and "https://evil" not in text
     assert text.count("\n") == 1 and text.endswith("(https://tiktok.com/%40all/a%29b)")
+
+
+APP = Path(ytdlp.__file__).parent
+
+
+def test_every_text_is_translated():
+    page = (APP / "index.html").read_text()
+    used = set(i18n.MARKER.findall(page)) | set(re.findall(r'\bt\("(.+?)"[,)]', page))
+    assert len(used) > 30
+    used |= {spec.note for spec in formats.FORMATS.values()} - {""}
+    used |= {message for _, message in ytdlp.ERRORS}
+    used |= {value for name, value in vars(ytdlp).items() if name.endswith("_ERROR")}
+    used |= {ytdlp.too_long_error(limit) for spec in formats.FORMATS.values()
+             for limit in (spec.limit, spec.clip_limit)}
+    main = (APP / "main.py").read_text()
+    used |= set(re.findall(r'HTTPException\(\d+, "(.+?)"\)', main))
+    jobs = (APP / "jobs.py").read_text()
+    used |= set(re.findall(r'stop_error = "(.+?)"', jobs)) | set(re.findall(r'PreviewFailed\("(.+?)"\)', jobs))
+    same = {"Windows", "Flash", "MPEG-2, DVD", "AAC, Apple", "Vorbis", "radio"}
+    assert not {text for text in used - same if text not in i18n.EN}
+
+
+@pytest.mark.parametrize("cookie, accept, lang", [
+    (None, "fr-CH,fr;q=0.9,en;q=0.8", "fr"), (None, "en-US,en;q=0.9,fr;q=0.8", "en"),
+    (None, "de-CH,de;q=0.9,fr;q=0.7", "fr"), (None, "ja", "en"), (None, "", "en"),
+    ("en", "fr", "en"), ("xx", "fr", "fr"),
+])
+def test_language(cookie, accept, lang):
+    assert i18n.choose(cookie, accept) == lang
+
+
+def test_kuma_url():
+    base = "https://kuma.example/api/push/abc?status=up&msg=OK&ping="
+    assert check.push_url(base, [], 7) == "https://kuma.example/api/push/abc?status=up&msg=OK%2C+7+sites"
+    assert check.push_url(base, ["X"], 7).endswith("/abc?status=down&msg=KO+%3A+X")
+    assert all(ytdlp.normalize_url(url) == url for url in check.LINKS.values())

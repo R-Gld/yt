@@ -10,19 +10,34 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import formats, ytdlp
+from . import formats, i18n, ytdlp
 from .jobs import (DiskFull, Job, Manager, PreviewBusy, PreviewFailed, Previews, QueueFull,
                    TooManyJobs)
 
 HERE = Path(__file__).parent
 STATIC = HERE / "static"
-# La page reçoit le catalogue des formats et la liste des sites : rien à recopier.
-PAGE = (
-    (HERE / "index.html").read_text()
-    .replace("__FORMATS__", json.dumps(formats.catalogue(), ensure_ascii=False))
-    .replace("__SITES__", ", ".join(["YouTube", *ytdlp.SITES]))
-    .replace("__OTHER_SITES__", str(len(ytdlp.SITES) - 2))
-)
+
+
+def render_page(lang: str) -> str:
+    """La page reçoit textes, formats et sites du serveur : rien à recopier."""
+    catalogue = formats.catalogue()
+    for fmt in catalogue.values():
+        fmt["note"] = i18n.translate(fmt["note"], lang)
+    page = (HERE / "index.html").read_text()
+    page = i18n.MARKER.sub(lambda match: i18n.translate(match[1], lang), page)
+    other = "en" if lang == "fr" else "fr"
+    return (
+        page.replace("__LANG__", lang)
+        .replace("__OTHER_LANG__", other)
+        .replace("__OTHER_LANG_NAME__", {"fr": "Français", "en": "English"}[other])
+        .replace("__STRINGS__", json.dumps(i18n.EN if lang == "en" else {}, ensure_ascii=False))
+        .replace("__FORMATS__", json.dumps(catalogue, ensure_ascii=False))
+        .replace("__SITES__", ", ".join(["YouTube", *ytdlp.SITES]))
+        .replace("{n}", str(len(ytdlp.SITES) - 2), 1)
+    )
+
+
+PAGES = {lang: render_page(lang) for lang in i18n.LANGUAGES}
 manager = Manager()
 previews = Previews()
 
@@ -39,15 +54,25 @@ app.mount("/static", StaticFiles(directory=STATIC))
 
 
 @app.exception_handler(StarletteHTTPException)
-async def http_error(_: Request, exc: StarletteHTTPException):
+async def http_error(request: Request, exc: StarletteHTTPException):
     messages = {"Not Found": "Page introuvable.", "Method Not Allowed": "Méthode non autorisée."}
-    return JSONResponse({"error": messages.get(exc.detail, exc.detail)}, exc.status_code,
-                        headers=exc.headers)
+    text = i18n.translate(messages.get(exc.detail, exc.detail), language(request))
+    return JSONResponse({"error": text}, exc.status_code, headers=exc.headers)
 
 
 @app.exception_handler(Exception)
-async def server_error(_: Request, __: Exception):
-    return JSONResponse({"error": "Erreur interne du serveur."}, 500)
+async def server_error(request: Request, _: Exception):
+    text = i18n.translate("Erreur interne du serveur.", language(request))
+    return JSONResponse({"error": text}, 500)
+
+
+def language(request: Request) -> str:
+    return i18n.choose(request.cookies.get("lang"), request.headers.get("accept-language", ""))
+
+
+def public(request: Request, job: Job) -> dict:
+    data = manager.public(job)
+    return {**data, "error": i18n.translate(data["error"], language(request))}
 
 
 def find(job_id: str) -> Job:
@@ -58,13 +83,22 @@ def find(job_id: str) -> Job:
 
 
 @app.get("/")
-async def index():
-    return HTMLResponse(PAGE, headers={"Cache-Control": "no-cache"})
+async def index(request: Request):
+    chosen = request.query_params.get("lang")
+    lang = chosen if chosen in i18n.LANGUAGES else language(request)
+    response = HTMLResponse(PAGES[lang], headers={
+        "Cache-Control": "no-cache", "Vary": "Accept-Language, Cookie"})
+    if chosen in i18n.LANGUAGES:
+        response.set_cookie("lang", lang, max_age=365 * 86400, httponly=True, samesite="lax")
+    return response
 
 
 @app.get("/healthz")
 async def healthz():
-    return {"ok": True}
+    # `active` sert à deploy/update.sh : tâches à finir et fichiers encore disponibles,
+    # qu'un redémarrage ferait perdre.
+    active = sum(job.status != "error" for job in manager.jobs.values())
+    return {"ok": True, "active": active}
 
 
 def client_key(request: Request) -> str:
@@ -124,16 +158,24 @@ async def create_job(request: Request):
     try:
         return {"id": manager.add(url, fmt, quality, client_key(request), start, end).id}
     except TooManyJobs:
-        raise HTTPException(429, "Tu as déjà 3 téléchargements en cours ou en attente.")
+        raise HTTPException(429, "Tu as déjà 10 téléchargements en cours ou en attente.")
     except QueueFull:
         raise HTTPException(429, "La file d'attente est pleine. Réessaie dans quelques minutes.")
     except DiskFull:
         raise HTTPException(507, ytdlp.DISK_ERROR)
 
 
+@app.get("/api/jobs")
+async def get_jobs(request: Request, ids: str = ""):
+    """État de plusieurs tâches ; null pour celles qui n'existent plus."""
+    wanted = ids.split(",")[:50]
+    return {key: public(request, manager.jobs[key]) if key in manager.jobs else None
+            for key in wanted if key}
+
+
 @app.get("/api/jobs/{job_id}")
-async def get_job(job_id: str):
-    return manager.public(find(job_id))
+async def get_job(request: Request, job_id: str):
+    return public(request, find(job_id))
 
 
 @app.delete("/api/jobs/{job_id}", status_code=204)
