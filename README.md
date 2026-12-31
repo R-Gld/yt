@@ -93,6 +93,8 @@ docker run --rm -v "$PWD:/w:ro" -w /w -e PYTHONDONTWRITEBYTECODE=1 python:3.13-s
 
 Push a `v*` tag. GitHub Actions runs the tests, checks that the image starts, publishes it, then creates the release.
 
+If the `KCHAT_WEBHOOK_URL` repository secret is set (kChat or Mattermost incoming webhook), a message is sent for each release and each failed run on `main` or a tag.
+
 ```sh
 git tag -a v1.2.3 -m v1.2.3 && git push origin v1.2.3
 ```

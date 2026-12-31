@@ -91,3 +91,29 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+
+  notify:
+    name: kChat notification
+    needs: [check, image, release]
+    # Every release, and any failure on main or a tag. Pull requests never see the secret.
+    if: >-
+      !cancelled() && github.event_name == 'push' &&
+      (needs.release.result == 'success' || contains(needs.*.result, 'failure'))
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - env:
+          WEBHOOK_URL: ${{ secrets.KCHAT_WEBHOOK_URL }}
+          RELEASED: ${{ needs.release.result == 'success' }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          if [ -z "$WEBHOOK_URL" ]; then echo "KCHAT_WEBHOOK_URL is not set, nothing sent"; exit 0; fi
+          name="${GITHUB_REPOSITORY#*/}"
+          if [ "$RELEASED" = true ]; then
+            image="ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_REF_NAME#v}"
+            text="🚀 **$name $GITHUB_REF_NAME** est publiée : [voir la release]($REPO_URL/releases/tag/$GITHUB_REF_NAME)"$'\n'"Image : \`$image\`"
+          else
+            text="❌ **$name** : la CI a échoué sur \`$GITHUB_REF_NAME\` : [voir les logs]($REPO_URL/actions/runs/$GITHUB_RUN_ID)"
+          fi
+          jq -n --arg text "$text" '{text: $text}' |
+            curl -sS --fail --retry 3 --max-time 20 -H 'Content-Type: application/json' -d @- "$WEBHOOK_URL"
