@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
-from app import formats, ytdlp
+from app import formats, notify, ytdlp
 
 ID = "jNQXAC9IVRw"
 CANONICAL = f"https://www.youtube.com/watch?v={ID}"
@@ -215,3 +215,17 @@ def test_probe_ignores_cover():
 def test_default_is_best_quality():
     for spec in formats.FORMATS.values():
         assert spec.default == (spec.qualities[0] if spec.qualities else None)
+
+
+def test_notification():
+    text = notify.message("Un titre", "MP4", "Max", 1_500_000_000, CANONICAL, "https://x/api/jobs/a/file", 30)
+    assert "**Un titre** · MP4 Max · 1,5 Go" in text
+    assert "(https://x/api/jobs/a/file) (expire dans 30 min)" in text
+    assert text.endswith(f"[Lien d'origine]({CANONICAL})")
+
+
+def test_notification_is_safe():
+    title = "@all **x** [clic](https://evil.com)\n# titre `code`"
+    text = notify.message(title, "MP3", "", 1, "https://tiktok.com/@all/a)b", None, 30)
+    assert "@all" not in text and "](https://evil" not in text and "https://evil" not in text
+    assert text.count("\n") == 1 and text.endswith("(https://tiktok.com/%40all/a%29b)")

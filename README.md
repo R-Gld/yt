@@ -19,6 +19,7 @@ The list is `SITES` in `app/ytdlp.py`. It is closed on purpose: accepting any li
 - **Cover art**: embedded in MP4, MKV, MP3, M4A, FLAC, Opus and OGG files, except in MKV, Opus and OGG clips.
 - **Preview**: title, thumbnail, duration and estimated size of the link.
 - **Clips**: tick "Couper un extrait" and set a start and an end. For MP4, only that part is downloaded and it is cut without re-encoding, so older players may show a few extra seconds at the start.
+- **Chat notifications** (optional): a kChat or Mattermost message for each finished download, with the title, size, original link and a link to the file, which works for 30 minutes. No visitor information is included.
 - **Fair queue**: 3 downloads at a time overall and 1 per visitor, plus 2 waiting. A visitor is an IPv4 address or an IPv6 /64 network, read from the `X-Real-IP` header set by Apache.
 - **Android sharing**: open the site in Chrome, then ⋮ menu > "Add to Home screen" > "Install". "Téléchargeur" then appears in the Share menu.
 - **iPhone sharing**: in the Shortcuts app, create a shortcut and turn on "Show in Share Sheet" (URL type). Add a "URL Encode" action on the shortcut input, then "Open URLs" with `https://yt.example.com/?url=` followed by the encoded text.
@@ -47,6 +48,13 @@ Replace `yt.example.com` with your own domain, here and in `deploy/yt.example.co
    | `sha-<commit>` | A given commit |
 
    Set `IMAGE_TAG` in `.env` or the shell to pin a version, e.g. `IMAGE_TAG=1.1.0`.
+
+   For chat notifications, create a `.env` file next to `compose.yml`, then run `chmod 600 .env`:
+
+   ```sh
+   KCHAT_WEBHOOK_URL=https://chat.example.com/hooks/...
+   PUBLIC_URL=https://yt.example.com
+   ```
 
 3. **Certificate**, with the certbot validation method of your choice:
 

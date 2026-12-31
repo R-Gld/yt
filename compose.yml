@@ -9,6 +9,10 @@ services:
     stop_grace_period: 15s
     ports:
       - "127.0.0.1:8095:8000"
+    environment:
+      # Facultatif, à mettre dans .env : message à chaque téléchargement terminé.
+      KCHAT_WEBHOOK_URL: ${KCHAT_WEBHOOK_URL:-}
+      PUBLIC_URL: ${PUBLIC_URL:-}
     volumes:
       - data:/data
     mem_limit: 2g

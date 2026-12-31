@@ -12,7 +12,7 @@ from collections import Counter, deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import formats, ytdlp
+from . import formats, notify, ytdlp
 
 DATA = Path("/data")
 MAX_RUNNING = 3
@@ -206,6 +206,24 @@ class Manager:
         job.closed.set()
         log.info("tâche %s : %s", job.id, "annulée" if job.cancelled else error or "terminée")
         self._schedule()
+        if notify.WEBHOOK_URL and job.status == "done" and not job.cancelled:
+            await self._notify(job)
+
+    async def _notify(self, job: Job) -> None:
+        quality = job.quality or ""
+        if quality:
+            video = formats.FORMATS[job.format].kind == "video"
+            quality = "Max" if quality == "max" else quality + ("p" if video else " kbps")
+        if job.clipped:
+            quality = f"{quality} (extrait)".strip()
+        link = f"{notify.PUBLIC_URL}/api/jobs/{job.id}/file" if notify.PUBLIC_URL else None
+        try:
+            size = job.file.stat().st_size
+        except FileNotFoundError:  # supprimée entre-temps
+            return
+        await asyncio.to_thread(notify.send, notify.message(
+            job.title, formats.FORMATS[job.format].label, quality, size, job.url, link,
+            KEEP_SECONDS // 60))
 
     async def _run(self, job: Job) -> str | None:
         """Exécute la tâche ; renvoie un message d'erreur, ou None si tout va bien."""
