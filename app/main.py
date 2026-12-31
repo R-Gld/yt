@@ -20,6 +20,19 @@ from .jobs import (DiskFull, Job, Manager, PreviewBusy, PreviewFailed, Previews,
 
 HERE = Path(__file__).parent
 STATIC = HERE / "static"
+THEME = os.environ.get("THEME", "")
+
+
+def page_source() -> str:
+    """Page par défaut, ou app/themes/<THEME>.html, qui reprend le script de index.html."""
+    page = (HERE / "index.html").read_text()
+    if not THEME:
+        return page
+    themes = {path.stem: path for path in (HERE / "themes").glob("*.html")}
+    if THEME not in themes:
+        raise SystemExit(f"THEME inconnu : {THEME}. Choix : {', '.join(sorted(themes))}")
+    script = page[page.rindex("<script>"):page.rindex("</script>") + len("</script>")]
+    return themes[THEME].read_text().replace("__SCRIPT__", script)
 
 
 def render_page(lang: str) -> str:
@@ -27,13 +40,14 @@ def render_page(lang: str) -> str:
     catalogue = formats.catalogue()
     for fmt in catalogue.values():
         fmt["note"] = i18n.translate(fmt["note"], lang)
-    page = (HERE / "index.html").read_text()
+    page = page_source()
     page = i18n.MARKER.sub(lambda match: i18n.translate(match[1], lang), page)
     other = "en" if lang == "fr" else "fr"
     return (
         page.replace("__LANG__", lang)
         .replace("__OTHER_LANG__", other)
         .replace("__OTHER_LANG_NAME__", {"fr": "Français", "en": "English"}[other])
+        .replace("__OTHER_LANG_CODE__", other.upper())
         .replace("__STRINGS__", json.dumps(i18n.EN if lang == "en" else {}, ensure_ascii=False))
         .replace("__FORMATS__", json.dumps(catalogue, ensure_ascii=False))
         .replace("__SITES__", ", ".join(["YouTube", *ytdlp.SITES]))

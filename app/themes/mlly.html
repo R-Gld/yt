@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="__LANG__">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MLLY-DL</title>
+<meta name="theme-color" content="#efe6d6">
+<link rel="manifest" href="/static/mlly/manifest.json">
+<link rel="icon" href="/static/mlly/icon-192.png">
+<link rel="apple-touch-icon" href="/static/mlly/icon-192.png">
+<link rel="stylesheet" href="/static/mlly/style.css?v=1">
+<script src="/static/mlly/theme.js?v=1"></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/"><img src="/static/mlly/logo.png" alt="" width="44" height="44"><b>MLLY<span>-DL</span></b></a>
+  <a class="round" href="/?lang=__OTHER_LANG__" hreflang="__OTHER_LANG__" lang="__OTHER_LANG__" aria-label="__OTHER_LANG_NAME__">__OTHER_LANG_CODE__</a>
+  <button type="button" class="round" id="theme" aria-label="[[Changer le mode jour ou nuit]]">
+    <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg>
+    <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.2A8.3 8.3 0 0 1 9.8 4a8.3 8.3 0 1 0 10.2 10.2z"/></svg>
+  </button>
+</header>
+<main>
+  <h1>[[Colle un lien, récupère le fichier]]<i>.</i></h1>
+  <form id="form" class="card glass">
+    <div>
+      <label for="url">[[Lien de la vidéo (ou plusieurs)]]</label>
+      <textarea id="url" rows="1" required autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url" placeholder="https://…"></textarea>
+      <div id="preview" hidden>
+        <img id="thumb" alt="" referrerpolicy="no-referrer" hidden>
+        <div aria-live="polite">
+          <p id="preview-title"></p>
+          <p class="hint" id="preview-info"></p>
+        </div>
+      </div>
+      <button type="button" class="link" id="open-playlist" hidden>[[Choisir dans la playlist]]</button>
+      <div id="playlist" role="group" aria-label="[[Titres à télécharger]]" hidden>
+        <p class="name" id="playlist-title"></p>
+        <div class="row"><p class="hint" id="playlist-count" role="status"></p><button type="button" class="link" id="toggle"></button></div>
+        <ul id="entries"></ul>
+        <p class="hint" id="playlist-more" hidden></p>
+      </div>
+      <details class="hint">
+        <summary>[[YouTube, TikTok, Instagram et {n} autres sites]]</summary>
+        <p>__SITES__.</p>
+      </details>
+    </div>
+    <fieldset id="formats">
+      <legend>Format</legend>
+      <div class="formats">
+        <label><input type="radio" name="format" value="mp4" checked><span>MP4</span></label>
+        <label><input type="radio" name="format" value="mp3"><span>MP3</span></label>
+        <label><input type="radio" name="format" value="wav"><span>WAV</span></label>
+        <label><input type="radio" name="format" value="other"><span>[[Autre]]</span></label>
+      </div>
+      <div id="other-box" hidden>
+        <label for="other">[[Autre format]]</label>
+        <select id="other">
+          <optgroup label="[[Vidéo]]" id="other-video"></optgroup>
+          <optgroup label="Audio" id="other-audio"></optgroup>
+        </select>
+      </div>
+    </fieldset>
+    <div class="duo">
+    <div id="quality-box">
+      <label for="quality">[[Qualité]]</label>
+      <select id="quality" aria-describedby="hint"></select>
+      <p class="hint" id="hint" hidden>[[Peut aller jusqu'à la 4K, parfois illisible sur de vieux appareils.]]</p>
+    </div>
+    <div>
+      <label for="keep">[[Garder le fichier]]</label>
+      <select id="keep" autocomplete="off"><option value="">[[30 minutes]]</option><option value="long">[[24 heures]]</option></select>
+    </div>
+    </div>
+    <div class="switches">
+    <div id="cut-box">
+      <label class="check"><input type="checkbox" id="cut"> [[Couper un extrait]]</label>
+      <div id="cut-fields" hidden>
+        <div class="times">
+          <div><label for="start">[[Début]]</label><input id="start" type="text" autocomplete="off" placeholder="0:00" aria-describedby="cut-hint"></div>
+          <div><label for="end">[[Fin]]</label><input id="end" type="text" autocomplete="off" placeholder="1:30" aria-describedby="cut-hint"></div>
+        </div>
+        <p class="hint" id="cut-hint">[[Par exemple 45, 1:30 ou 1:02:30. Laisse la fin vide pour aller jusqu'au bout.]]</p>
+      </div>
+    </div>
+    <div id="tags-box" hidden>
+      <label class="check"><input type="checkbox" id="tags"> [[Modifier le titre et l'artiste]]</label>
+      <div id="tags-fields" hidden>
+        <div class="times">
+          <div><label for="tag-title">[[Titre]]</label><input id="tag-title" type="text" autocomplete="off" maxlength="150" aria-describedby="tags-hint"></div>
+          <div><label for="tag-artist">[[Artiste]]</label><input id="tag-artist" type="text" autocomplete="off" maxlength="150"></div>
+        </div>
+        <p class="hint" id="tags-hint">[[Le titre sert aussi de nom de fichier.]]</p>
+      </div>
+    </div>
+    <div id="sponsors-box" hidden>
+      <label class="check"><input type="checkbox" id="sponsors" autocomplete="off" aria-describedby="sponsors-hint"> [[Retirer les sponsors]]</label>
+      <p class="hint" id="sponsors-hint" hidden>[[Passages signalés par les utilisateurs de SponsorBlock. La coupure peut être approximative.]]</p>
+    </div>
+    </div>
+    <p class="hint" id="limit" hidden></p>
+    <p id="error" role="alert"></p>
+    <button id="submit">[[Télécharger]]</button>
+  </form>
+
+  <section id="jobs" class="card glass" hidden>
+    <h2>[[Téléchargements]]</h2>
+    <ul id="list"></ul>
+  </section>
+  <p id="announce" class="sr" role="status"></p>
+</main>
+
+<script type="application/json" id="catalogue">__FORMATS__</script>
+<script type="application/json" id="strings">__STRINGS__</script>
+__SCRIPT__
+</body>
+</html>

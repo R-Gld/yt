@@ -26,6 +26,7 @@ The list is `SITES` in `app/ytdlp.py`. It is closed on purpose: accepting any li
 - **Clips**: tick "Cut a clip" and set a start and an end. For MP4, only that part is downloaded and it is cut without re-encoding, so older players may show a few extra seconds at the start.
 - **Chat notifications** (optional): a kChat or Mattermost message for each finished download, with the title, size, original link and a link to the file, which works until the file expires. No visitor information is included.
 - **Fair queue**: 3 downloads at a time overall and 1 per visitor, with up to 30 per visitor including those waiting. Visitors take turns, so a long list does not block the others. A visitor is an IPv4 address or an IPv6 /64 network, read from the `X-Real-IP` header set by Apache.
+- **Themes**: set `THEME=mlly` in `.env` for the MLLY look (frosted glass, day and night modes, Inter font). Themes live in `app/themes` and share the script of `app/index.html`. The MLLY name and logo belong to Timothé Mailley (MLLY-VISUAL).
 - **Android sharing**: open the site in Chrome, then ⋮ menu > "Add to Home screen" > "Install". The app then appears in the Share menu.
 - **iPhone sharing**: in the Shortcuts app, create a shortcut and turn on "Show in Share Sheet" (URL type). Add a "URL Encode" action on the shortcut input, then "Open URLs" with `https://yt.example.com/?url=` followed by the encoded text.
 

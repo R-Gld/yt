@@ -9,6 +9,8 @@ MARKER = re.compile(r'\[\[([^"\]][^\]]*)\]\]')
 EN = {
     # Page
     "Téléchargeur vidéo": "Video downloader",
+    "Colle un lien, récupère le fichier": "Paste a link, get the file",
+    "Changer le mode jour ou nuit": "Switch day or night mode",
     "Lien de la vidéo (ou plusieurs)": "Video link (or several)",
     "YouTube, TikTok, Instagram et {n} autres sites": "YouTube, TikTok, Instagram and {n} other sites",
     "Autre": "Other",

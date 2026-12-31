@@ -15,6 +15,8 @@ services:
       PUBLIC_URL: ${PUBLIC_URL:-}
       # Facultatif : sonde Push d'Uptime Kuma, prévenue après le test de nuit.
       KUMA_PUSH_URL: ${KUMA_PUSH_URL:-}
+      # Facultatif : autre apparence, voir app/themes.
+      THEME: ${THEME:-}
       # Facultatif : 1 pour redémarrer chaque nuit sans cron, à l'heure de TZ.
       NIGHTLY_RESTART: ${NIGHTLY_RESTART:-}
       TZ: ${TZ:-UTC}

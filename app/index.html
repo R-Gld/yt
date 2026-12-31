@@ -411,6 +411,7 @@ function addJob({ id, label, url, saved = false }) {
 }
 function removeJob(job) {
   jobs.delete(job.id);
+  showActivity();
   job.row.remove();
   $("jobs").hidden = !jobs.size;
   saveJobs();
@@ -451,6 +452,11 @@ function update(job, data) {
   job.get.setAttribute("aria-label", `${job.get.textContent} : ${job.name.textContent}`);
   if (done && before !== "done" && mine.has(job.id) && !job.saved) fetchFile(job);
   if (failed) saveJobs();   // inutile de la retrouver plus tard
+  showActivity();
+}
+// Classe "busy" sur <body> : le thème mlly anime son logo.
+function showActivity() {
+  document.body.classList.toggle("busy", [...jobs.values()].some(job => ["downloading", "converting"].includes(job.status)));
 }
 
 async function poll() {
