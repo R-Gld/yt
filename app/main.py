@@ -95,9 +95,8 @@ async def index(request: Request):
 
 @app.get("/healthz")
 async def healthz():
-    # `active` sert à deploy/update.sh : tâches à finir et fichiers encore disponibles,
-    # qu'un redémarrage ferait perdre.
-    active = sum(job.status != "error" for job in manager.jobs.values())
+    # `active` sert à deploy/update.sh : tâches qu'un redémarrage ferait perdre.
+    active = sum(job.status not in ("done", "error") for job in manager.jobs.values())
     return {"ok": True, "active": active}
 
 
@@ -115,8 +114,7 @@ def client_key(request: Request) -> str:
 
 # Le corps est lu à la main : exiger application/json bloque les requêtes venant
 # d'autres sites (CSRF), et chaque erreur garde la forme {"error": ...}.
-async def read_body(request: Request) -> tuple[dict, str]:
-    """Renvoie le corps JSON et l'URL validée."""
+async def read_body(request: Request) -> dict:
     if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
         raise HTTPException(415, "Le corps doit être au format JSON.")
     try:
@@ -125,18 +123,27 @@ async def read_body(request: Request) -> tuple[dict, str]:
         body = None
     if not isinstance(body, dict):
         raise HTTPException(422, "Requête invalide.")
-    raw_url = body.get("url")
-    url = ytdlp.normalize_url(raw_url) if isinstance(raw_url, str) else None
+    if not isinstance(body.get("url"), str):
+        body["url"] = ""
+    return body
+
+
+def video_url(body: dict) -> str:
+    url = ytdlp.normalize_url(body["url"])
     if not url:
         raise HTTPException(400, "Ce lien n'est pas valide ou vient d'un site non pris en charge.")
-    return body, url
+    return url
 
 
 @app.post("/api/preview")
 async def preview(request: Request):
-    _, url = await read_body(request)
+    """Aperçu d'une vidéo, ou {"playlist": …} pour un lien de playlist."""
+    body = await read_body(request)
+    playlist = ytdlp.playlist_url(body["url"], mixed=body.get("playlist") is True)
+    url = playlist or video_url(body)
     try:
-        return await previews.get(url, client_key(request))
+        result = await previews.get(url, client_key(request), bool(playlist))
+        return {"playlist": result} if playlist else result
     except PreviewBusy:
         raise HTTPException(429, "Trop d'aperçus en cours.")
     except PreviewFailed as exc:
@@ -145,7 +152,10 @@ async def preview(request: Request):
 
 @app.post("/api/jobs", status_code=202)
 async def create_job(request: Request):
-    body, url = await read_body(request)
+    body = await read_body(request)
+    if ytdlp.playlist_url(body["url"]):
+        raise HTTPException(422, "C'est une playlist : colle ce lien seul, puis choisis les titres.")
+    url = video_url(body)
     fmt, quality = body.get("format"), body.get("quality")
     start, end = body.get("start"), body.get("end")
     if not ytdlp.valid_choice(fmt, quality):
@@ -155,10 +165,21 @@ async def create_job(request: Request):
     if error := ytdlp.range_error(fmt, start, end):
         raise HTTPException(422, error)
 
+    title, artist = body.get("title"), body.get("artist")
+    if ytdlp.tag_error(title) or ytdlp.tag_error(artist):
+        raise HTTPException(422, "Titre ou artiste invalide.")
+    options = {"keep_long": body.get("keep_long") is True}
+    if formats.FORMATS[fmt].kind == "audio":
+        options |= {"tag_title": (title or "").strip() or None,
+                    "tag_artist": (artist or "").strip() or None}
+    # Sans effet ailleurs que sur YouTube, ni sur un extrait, dont les temps seraient décalés.
+    if start is None and end is None and ytdlp.is_youtube(url):
+        options["skip_sponsors"] = body.get("skip_sponsors") is True
+
     try:
-        return {"id": manager.add(url, fmt, quality, client_key(request), start, end).id}
+        return {"id": manager.add(url, fmt, quality, client_key(request), start, end, **options).id}
     except TooManyJobs:
-        raise HTTPException(429, "Tu as déjà 10 téléchargements en cours ou en attente.")
+        raise HTTPException(429, "Tu as déjà 30 téléchargements en cours ou en attente.")
     except QueueFull:
         raise HTTPException(429, "La file d'attente est pleine. Réessaie dans quelques minutes.")
     except DiskFull:
@@ -168,7 +189,7 @@ async def create_job(request: Request):
 @app.get("/api/jobs")
 async def get_jobs(request: Request, ids: str = ""):
     """État de plusieurs tâches ; null pour celles qui n'existent plus."""
-    wanted = ids.split(",")[:50]
+    wanted = ids.split(",")[:200]
     return {key: public(request, manager.jobs[key]) if key in manager.jobs else None
             for key in wanted if key}
 

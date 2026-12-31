@@ -1,6 +1,5 @@
 #!/bin/sh
-# Installe la dernière image publiée, quand il n'y a ni téléchargement en cours ni fichier
-# encore disponible.
+# Installe la dernière image publiée, quand aucun téléchargement n'est en cours.
 #   update.sh           toutes les 10 minutes : ne fait rien s'il n'y a pas de nouvelle version
 #   update.sh nightly   chaque nuit : redémarre aussi (yt-dlp à jour), puis teste les sites
 # Ne fait pas de git pull : le code reçu ne s'exécute que dans le conteneur, jamais en root ici.

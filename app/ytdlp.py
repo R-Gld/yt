@@ -63,11 +63,14 @@ ERRORS = [
       "account has been terminated", "available in your country", "members-only",
       "join this channel"),
      "Cette vidéo est privée, supprimée ou indisponible."),
+    (("sponsorblock api",),
+     "SponsorBlock ne répond pas. Décoche « Retirer les sponsors » et réessaie."),
     (("no space left",), DISK_ERROR),
     (("--cookies", "login required", "log in", "logged-in", "registered users"),
      "Ce site exige d'être connecté pour voir cette vidéo."),
     (("drm",), "Cette vidéo est protégée contre la copie."),
-    (("unsupported url", "no suitable extractor", "http error 404", "no video"), NOT_FOUND_ERROR),
+    (("unsupported url", "no suitable extractor", "http error 404", "no video",
+      "playlist does not exist", "http error 400"), NOT_FOUND_ERROR),
     (("requested format is not available",),
      "Ce lien ne propose pas ce format. S'il ne contient que du son, choisis un format audio."),
     (("unable to obtain file audio codec",), NO_SOUND_ERROR),
@@ -106,6 +109,36 @@ def normalize_url(raw: str) -> str | None:
     if not VIDEO_ID.fullmatch(video_id):
         return None
     return f"https://www.youtube.com/watch?v={video_id}"
+
+
+PLAYLIST_ID = re.compile(r"[A-Za-z0-9_-]{10,100}")
+
+
+def playlist_url(raw: str, mixed: bool = False) -> str | None:
+    """URL canonique d'une playlist YouTube ou d'un album SoundCloud, sinon None.
+
+    mixed : accepte aussi le lien d'une vidéo ouverte depuis une playlist.
+    """
+    try:
+        parts = urlsplit(raw.strip())
+    except ValueError:
+        return None
+    if parts.scheme not in ("http", "https"):
+        return None
+    host, path = parts.netloc.lower(), parts.path.strip("/").split("/")
+    if host in HOSTS or host == SHORT_HOST:
+        found = parse_qs(parts.query).get("list", [""])[0]
+        if (path == ["playlist"] or mixed) and PLAYLIST_ID.fullmatch(found):
+            return f"https://www.youtube.com/playlist?list={found}"
+    elif host in ("soundcloud.com", "www.soundcloud.com", "m.soundcloud.com"):
+        if (len(path) in (3, 4) and path[1] == "sets"
+                and all(re.fullmatch(r"[\w-]+", part, re.ASCII) for part in path)):
+            return "https://soundcloud.com/" + "/".join(path)
+    return None
+
+
+def is_youtube(url: str) -> bool:
+    return url.startswith("https://www.youtube.com/")
 
 
 def valid_choice(fmt, quality) -> bool:
@@ -153,6 +186,7 @@ SOURCE = [
     # Sans l'extracteur générique, une redirection ne peut pas mener n'importe où.
     "--use-extractors", "default,-generic",
 ]
+PLAYLIST_SHOWN = 100
 TAGS = ["--embed-metadata", "--embed-thumbnail", "--convert-thumbnails", "jpg"]
 
 
@@ -188,11 +222,41 @@ def _audio_options(fmt: str, quality: str | None) -> list[str]:
     return options
 
 
+def tag_error(value) -> bool:
+    """Titre ou artiste saisi par le visiteur : texte court, sans caractère de contrôle."""
+    return value is not None and not (
+        isinstance(value, str) and len(value) <= 150 and value.isprintable())
+
+
+def _tag_options(fmt: str, title: str | None, artist: str | None) -> list[str]:
+    """Remplace le titre (donc aussi le nom du fichier) et l'artiste.
+
+    Le texte saisi passe seulement par le remplacement d'une expression régulière, où
+    seule la barre oblique inverse est spéciale : il n'est jamais lu comme un modèle.
+    """
+    options = []
+    targets = [(title, ("title", "meta_title")), (artist, ("meta_artist",))]
+    for value, names in targets:
+        for name in names if value else ():
+            if name.startswith("meta_"):  # champ absent au départ : on le crée
+                options += ["--parse-metadata", f"id:%({name})s"]
+            options += ["--replace-in-metadata", name, r"(?s)\A.*\Z", value.replace("\\", r"\\")]
+    if options and fmt == "wav":  # les autres formats ont déjà l'option
+        options.append("--embed-metadata")
+    return options
+
+
 def build_command(url: str, fmt: str, quality: str | None, folder: str,
-                  start: float | None = None, end: float | None = None) -> list[str]:
+                  start: float | None = None, end: float | None = None,
+                  title: str | None = None, artist: str | None = None,
+                  skip_sponsors: bool = False) -> list[str]:
     clipped = start is not None or end is not None
     video = FORMATS[fmt].kind == "video"
     options = _video_options(fmt, quality, clipped) if video else _audio_options(fmt, quality)
+
+    options += _tag_options(fmt, title, artist)
+    if skip_sponsors:
+        options += ["--sponsorblock-remove", "sponsor"]
 
     filters = "live_status!=?is_live & live_status!=?is_upcoming"
     if clipped:
@@ -299,6 +363,30 @@ def build_preview_command(url: str) -> list[str]:
     return [*SOURCE, "-S", f"res,{SORT}", "--dump-json", "--", url]
 
 
+def build_playlist_command(url: str) -> list[str]:
+    return ["yt-dlp", "--ignore-config", "--yes-playlist", "--flat-playlist",
+            "--playlist-items", f"1:{PLAYLIST_SHOWN}", "--use-extractors", "default,-generic",
+            "--dump-single-json", "--", url]
+
+
+def summarize_playlist(info: dict) -> dict | None:
+    """Titres d'une playlist, sans les vidéos privées ou supprimées. None si elle est vide."""
+    entries = []
+    for number, entry in enumerate(info.get("entries") or [], 1):
+        url = normalize_url((entry or {}).get("url") or "")
+        title = (entry or {}).get("title")
+        if not url or title in ("[Private video]", "[Deleted video]"):
+            continue
+        if not title:  # SoundCloud ne donne que l'adresse
+            slug = urlsplit(url).path.rstrip("/").rsplit("/", 1)[-1]
+            title = f"N° {number}" if slug.isdigit() else slug.replace("-", " ").capitalize()
+        entries.append({"url": url, "title": title, "duration": entry.get("duration")})
+    if not entries:
+        return None
+    return {"title": info.get("title"), "entries": entries,
+            "count": max(info.get("playlist_count") or 0, len(entries))}
+
+
 def _size(fmt: dict | None, duration: float | None) -> int | None:
     if not fmt:
         return None
@@ -346,6 +434,9 @@ def summarize(info: dict) -> dict:
     return {
         "title": info.get("title"),
         "uploader": info.get("uploader"),
+        # Proposés pour les étiquettes d'un fichier audio.
+        "track": info.get("track") or info.get("title"),
+        "artist": info.get("artist") or (info.get("uploader") or "").removesuffix(" - Topic") or None,
         "duration": duration,
         "thumbnail": thumbnail if thumbnail.startswith("https://") else None,
         "live": info.get("live_status") in ("is_live", "is_upcoming"),

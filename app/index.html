@@ -81,6 +81,13 @@ header a { color: var(--muted); font-size: .9rem; padding: 6px 0; }
 .failed { color: var(--error); }
 .actions { display: flex; gap: 8px; }
 .actions > * { min-height: 44px; }
+#playlist { margin-top: 12px; }
+#playlist ul { list-style: none; margin: 8px 0 0; padding: 0 12px; max-height: 300px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; }
+#playlist .check { font-weight: 400; padding: 6px 0; line-height: 1.3; }
+#playlist .check input { flex: none; }
+#playlist .check span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#playlist small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.link { display: inline; width: auto; min-height: 44px; padding: 0; background: none; border: 0; color: var(--text); font-size: .9rem; text-decoration: underline; }
 .times { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 </style>
@@ -101,6 +108,13 @@ header a { color: var(--muted); font-size: .9rem; padding: 6px 0; }
           <p id="preview-title"></p>
           <p class="hint" id="preview-info"></p>
         </div>
+      </div>
+      <button type="button" class="link" id="open-playlist" hidden>[[Choisir dans la playlist]]</button>
+      <div id="playlist" role="group" aria-label="[[Titres à télécharger]]" hidden>
+        <p class="name" id="playlist-title"></p>
+        <div class="row"><p class="hint" id="playlist-count" role="status"></p><button type="button" class="link" id="toggle"></button></div>
+        <ul id="entries"></ul>
+        <p class="hint" id="playlist-more" hidden></p>
       </div>
       <details class="hint">
         <summary>[[YouTube, TikTok, Instagram et {n} autres sites]]</summary>
@@ -138,6 +152,24 @@ header a { color: var(--muted); font-size: .9rem; padding: 6px 0; }
         <p class="hint" id="cut-hint">[[Par exemple 45, 1:30 ou 1:02:30. Laisse la fin vide pour aller jusqu'au bout.]]</p>
       </div>
     </div>
+    <div id="tags-box" hidden>
+      <label class="check"><input type="checkbox" id="tags"> [[Modifier le titre et l'artiste]]</label>
+      <div id="tags-fields" hidden>
+        <div class="times">
+          <div><label for="tag-title">[[Titre]]</label><input id="tag-title" type="text" autocomplete="off" maxlength="150" aria-describedby="tags-hint"></div>
+          <div><label for="tag-artist">[[Artiste]]</label><input id="tag-artist" type="text" autocomplete="off" maxlength="150"></div>
+        </div>
+        <p class="hint" id="tags-hint">[[Le titre sert aussi de nom de fichier.]]</p>
+      </div>
+    </div>
+    <div id="sponsors-box" hidden>
+      <label class="check"><input type="checkbox" id="sponsors" autocomplete="off" aria-describedby="sponsors-hint"> [[Retirer les sponsors]]</label>
+      <p class="hint" id="sponsors-hint" hidden>[[Passages signalés par les utilisateurs de SponsorBlock. La coupure peut être approximative.]]</p>
+    </div>
+    <div>
+      <label for="keep">[[Garder le fichier]]</label>
+      <select id="keep" autocomplete="off"><option value="">[[30 minutes]]</option><option value="long">[[24 heures]]</option></select>
+    </div>
     <p class="hint" id="limit" hidden></p>
     <button id="submit">[[Télécharger]]</button>
   </form>
@@ -160,6 +192,8 @@ const t = (text, values = {}) =>
   (STRINGS[text] ?? text).replace(/\{(\w+)\}/g, (_, key) => values[key]);
 
 let info = null;         // aperçu du lien saisi
+let playlist = null;     // titres d'une playlist, à la place de l'aperçu
+const MAX_TITLES = 30;
 let previewTimer, previewRequest;
 
 const store = {
@@ -177,6 +211,7 @@ function fitLinks() {
   $("url").style.height = "auto";
   $("url").style.height = $("url").scrollHeight + 2 + "px";
 }
+const several = () => playlist !== null || links().length > 1;
 const format = () => {
   const choice = document.querySelector("[name=format]:checked").value;
   return choice === "other" ? $("other").value : choice;
@@ -185,7 +220,7 @@ const qualityLabel = value => value === "max" ? "Max"
   : value + (FORMATS[format()].kind === "video" ? "p" : " kbps");
 const limitLabel = seconds => seconds >= 3600 ? seconds / 3600 + " h"
   : seconds >= 60 ? seconds / 60 + " min" : seconds + " s";
-const currentLimit = () => FORMATS[format()][$("cut").checked && links().length < 2 ? "clip_limit" : "limit"];
+const currentLimit = () => FORMATS[format()][$("cut").checked && !several() ? "clip_limit" : "limit"];
 
 function showQualities() {
   const { qualities, default: fallback } = FORMATS[format()];
@@ -195,7 +230,42 @@ function showQualities() {
   if (qualities.length) $("quality").value = fallback;
   showHint();
 }
+// Options qui dépendent du lien et du format.
+function showOptions() {
+  const urls = links();
+  const youtube = urls.some(url => /^https?:\/\/([\w-]+\.)?(youtube\.com|youtu\.be)\//.test(url));
+  $("cut-box").hidden = several();
+  $("tags-box").hidden = !urls.length || several() || FORMATS[format()].kind !== "audio";
+  $("tags-fields").hidden = !$("tags").checked;
+  $("sponsors-box").hidden = !youtube || ($("cut").checked && !several());
+  $("sponsors-hint").hidden = !$("sponsors").checked;
+}
+
+function showPlaylist() {
+  $("playlist").hidden = !playlist;
+  if (!playlist) return $("entries").replaceChildren();
+  setText("playlist-title", playlist.title || t("Sans titre"));
+  $("playlist-more").hidden = playlist.count <= playlist.entries.length;
+  setText("playlist-more", t("Seuls les {n} premiers titres sont affichés.", { n: playlist.entries.length }));
+  $("entries").replaceChildren(...playlist.entries.map((entry, index) => {
+    const box = element("input", { type: "checkbox", checked: index < MAX_TITLES, value: index });
+    return element("li", {}, element("label", { className: "check" }, box,
+      element("span", { textContent: entry.title }),
+      element("small", { textContent: entry.duration ? formatTime(entry.duration) : "" })));
+  }));
+  countEntries();
+}
+const entryBoxes = () => [...$("entries").querySelectorAll("input")];
+const ticked = () => entryBoxes().filter(box => box.checked);
+function countEntries() {
+  const n = ticked().length;
+  setText("playlist-count", t("{n} cochés sur {total}, {max} maximum", { n, total: playlist.entries.length, max: MAX_TITLES }));
+  setText("toggle", n ? t("Tout décocher")
+    : t("Cocher les {n} premiers", { n: Math.min(MAX_TITLES, playlist.entries.length) }));
+}
+
 function showHint() {
+  showOptions();
   $("hint").hidden = $("quality").value !== "max";
   const limit = currentLimit();
   $("limit").hidden = limit >= 3600;
@@ -212,7 +282,7 @@ function parseTime(text) {
   return parts.reduce((total, part) => total * 60 + part, 0);
 }
 function range() {
-  if (!$("cut").checked || links().length > 1) return { start: null, end: null };
+  if (!$("cut").checked || several()) return { start: null, end: null };
   const start = parseTime($("start").value), end = parseTime($("end").value);
   // "Depuis 0 jusqu'au bout" = vidéo entière.
   return end === null && !start && !Number.isNaN(start) ? { start: null, end: null } : { start, end };
@@ -261,11 +331,15 @@ function showPreview(message) {
   setText("preview-info", parts.join(" · "));
 }
 
-async function loadPreview() {
+async function loadPreview(wholePlaylist = false) {
   previewRequest?.abort();
-  info = null;
+  previewRequest = null;
+  info = playlist = null;
   const urls = links();
-  $("cut-box").hidden = urls.length > 1;
+  $("open-playlist").hidden = true;
+  $("tag-title").value = $("tag-artist").value = "";
+  showPlaylist();
+  showHint();
   if (urls.length > 1) return showPreview(t("{n} liens, mêmes réglages pour tous", { n: urls.length }));
   if (!urls.length) return showPreview();
   const url = urls[0];
@@ -274,12 +348,22 @@ async function loadPreview() {
   try {
     const response = await fetch("/api/preview", {
       method: "POST", signal: request.signal,
-      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }),
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url, playlist: wholePlaylist }),
     });
     const data = await response.json();
     if (request !== previewRequest) return;
     if (!response.ok) return showPreview(response.status === 429 ? "" : data.error);
+    if (data.playlist) {
+      playlist = data.playlist;
+      showPreview();
+      showPlaylist();
+      return showHint();
+    }
     info = data;
+    // Vidéo ouverte depuis une playlist ; "RD" désigne un mix infini de YouTube.
+    $("open-playlist").hidden = !/^https?:\/\/[^/]*youtu.*[?&]list=(?!RD)[\w-]{10,}/.test(url);
+    if (!$("tag-title").value) $("tag-title").value = (info.track || "").slice(0, 150);
+    if (!$("tag-artist").value) $("tag-artist").value = (info.artist || "").slice(0, 150);
     $("thumb").hidden = !info.thumbnail;
     if (info.thumbnail) $("thumb").src = info.thumbnail;
     showPreview();
@@ -348,7 +432,12 @@ function update(job, data) {
   put(job.name, data.title || job.url);
   let text = { queued: t("En attente…"), downloading: t("Téléchargement…"), converting: t("Conversion…") }[data.status];
   if (data.position) text = t("En attente, position {n}", { n: data.position });
-  if (done) text = t("Terminé, expire dans {n} min", { n: Math.max(1, Math.ceil(data.expires_in / 60)) });
+  if (done) {
+    const minutes = Math.max(1, Math.ceil(data.expires_in / 60));
+    const time = minutes > 90 ? Math.round(minutes / 60) + " h" : minutes + " min";
+    text = data.shortened ? t("Terminé, expire dans {time} (plus de place pour 24 h)", { time })
+      : t("Terminé, expire dans {time}", { time });
+  }
   if (failed) text = data.error || t("Échec");
   put(job.statusText, `${job.label} · ${text}`);
   job.statusText.classList.toggle("failed", failed);
@@ -366,7 +455,7 @@ function update(job, data) {
 
 async function poll() {
   clearTimeout(pollTimer);
-  const watched = [...jobs.values()].filter(job => job.status !== "error" && !job.cancelling);
+  const watched = [...jobs.values()].filter(job => job.status !== "error" && !job.cancelling).slice(-200);
   if (!watched.length) return;
   let next = 1000;
   try {
@@ -412,7 +501,13 @@ async function cancelJob(job) {
 
 $("form").addEventListener("submit", async event => {
   event.preventDefault();
-  const urls = links();
+  const boxes = playlist ? ticked() : [];
+  const chosen = boxes.map(box => playlist.entries[box.value]);
+  const urls = playlist ? chosen.map(entry => entry.url) : links();
+  if (playlist && !urls.length) return setText("error", t("Coche au moins un titre."));
+  if (playlist && urls.length > MAX_TITLES) {
+    return setText("error", t("{max} titres maximum à la fois.", { max: MAX_TITLES }));
+  }
   if (!urls.length) {
     setText("error", t("Colle au moins un lien."));
     return $("url").focus();
@@ -428,7 +523,13 @@ $("form").addEventListener("submit", async event => {
   $("submit").disabled = true;
   const quality = $("quality").value || null;
   const label = FORMATS[format()].label + (quality ? " " + qualityLabel(quality) : "");
-  const request = { format: format(), quality, start, end };
+  const tags = $("tags").checked && !$("tags-box").hidden;
+  const request = {
+    format: format(), quality, start, end,
+    title: tags ? $("tag-title").value : null, artist: tags ? $("tag-artist").value : null,
+    skip_sponsors: $("sponsors").checked && !$("sponsors-box").hidden,
+    keep_long: $("keep").value === "long",
+  };
   store.set("format", format());
 
   const refused = [], reasons = new Set();
@@ -442,7 +543,8 @@ $("form").addEventListener("submit", async event => {
       const data = await response.json();
       if (response.ok) {
         mine.add(data.id);
-        addJob({ id: data.id, label, url });
+        addJob({ id: data.id, label, url: chosen[index]?.title || url });
+        if (playlist) boxes[index].checked = false;
         saveJobs();
         continue;
       }
@@ -460,11 +562,14 @@ $("form").addEventListener("submit", async event => {
   setText("error", [...reasons].join(" "));
   if (refused.length < urls.length) $("cut").checked = false;
   $("cut-fields").hidden = !$("cut").checked;
-  $("url").value = refused.join("\n");
   $("submit").disabled = false;
+  if (playlist && refused.length) {   // les titres refusés restent cochés
+    countEntries();
+    return poll();
+  }
+  $("url").value = refused.join("\n");
   fitLinks();
   if (refused.length === 1) {   // l'erreur est déjà affichée : pas de nouvel aperçu
-    $("cut-box").hidden = false;
     showPreview();
   } else loadPreview();
   showHint();
@@ -481,14 +586,23 @@ $("url").addEventListener("keydown", event => {
 });
 $("url").addEventListener("input", () => {
   fitLinks();
+  setText("error", "");
   clearTimeout(previewTimer);
-  previewTimer = setTimeout(loadPreview, 400);
+  previewTimer = setTimeout(() => loadPreview(), 400);
 });
 $("cut").addEventListener("change", () => {
   $("cut-fields").hidden = !$("cut").checked;
   showHint();
   if (info) showPreview();
 });
+for (const id of ["tags", "sponsors"]) $(id).addEventListener("change", showOptions);
+$("entries").addEventListener("change", countEntries);
+$("toggle").addEventListener("click", () => {
+  const none = !ticked().length;
+  entryBoxes().forEach((box, index) => { box.checked = none && index < MAX_TITLES; });
+  countEntries();
+});
+$("open-playlist").addEventListener("click", () => loadPreview(true));
 for (const id of ["start", "end"]) $(id).addEventListener("input", () => { if (info) showPreview(); });
 $("thumb").addEventListener("error", () => { $("thumb").hidden = true; });
 
@@ -498,7 +612,7 @@ for (const [name, { label, kind, note, main }] of Object.entries(FORMATS)) {
 const saved = FORMATS[store.get("format")] ? store.get("format") : "mp4";
 document.querySelector(`[value="${FORMATS[saved].main ? saved : "other"}"]`).checked = true;
 $("other").value = FORMATS[saved].main ? "mkv" : saved;
-$("cut").checked = false;
+$("cut").checked = $("tags").checked = $("sponsors").checked = false;
 showQualities();
 
 // Lien reçu par le menu Partager d'Android, un raccourci iPhone ou /?url=…

@@ -28,7 +28,26 @@ EN = {
     "En attente, position {n}": "Waiting, position {n}",
     "Téléchargement…": "Downloading…",
     "Conversion…": "Converting…",
-    "Terminé, expire dans {n} min": "Done, expires in {n} min",
+    "Terminé, expire dans {time}": "Done, expires in {time}",
+    "Terminé, expire dans {time} (plus de place pour 24 h)": "Done, expires in {time} (no room left for 24 h)",
+    "Retirer les sponsors": "Remove sponsors",
+    "Passages signalés par les utilisateurs de SponsorBlock. La coupure peut être approximative.":
+        "Segments reported by SponsorBlock users. Cuts may be slightly off.",
+    "Modifier le titre et l'artiste": "Edit title and artist",
+    "Titre": "Title",
+    "Artiste": "Artist",
+    "Le titre sert aussi de nom de fichier.": "The title is also used as the file name.",
+    "Garder le fichier": "Keep the file for",
+    "30 minutes": "30 minutes",
+    "24 heures": "24 hours",
+    "Choisir dans la playlist": "Choose from the playlist",
+    "Titres à télécharger": "Titles to download",
+    "Tout décocher": "Untick all",
+    "Cocher les {n} premiers": "Tick the first {n}",
+    "{n} cochés sur {total}, {max} maximum": "{n} of {total} ticked, {max} maximum",
+    "Seuls les {n} premiers titres sont affichés.": "Only the first {n} titles are shown.",
+    "Coche au moins un titre.": "Tick at least one title.",
+    "{max} titres maximum à la fois.": "{max} titles maximum at a time.",
     "Échec": "Failed",
     "Progression": "Progress",
     "Annuler": "Cancel",
@@ -74,8 +93,8 @@ EN = {
         "This link is not valid, or its site is not supported.",
     "Trop d'aperçus en cours.": "Too many previews in progress.",
     "Format ou qualité invalide.": "Invalid format or quality.",
-    "Tu as déjà 10 téléchargements en cours ou en attente.":
-        "You already have 10 downloads running or waiting.",
+    "Tu as déjà 30 téléchargements en cours ou en attente.":
+        "You already have 30 downloads running or waiting.",
     "La file d'attente est pleine. Réessaie dans quelques minutes.":
         "The queue is full. Try again in a few minutes.",
     "Le fichier n'est pas disponible.": "The file is not available.",
@@ -98,6 +117,11 @@ EN = {
     "Ce lien ne propose pas ce format. S'il ne contient que du son, choisis un format audio.":
         "This link does not offer this format. If it only has sound, choose an audio format.",
     "Extrait invalide.": "Invalid clip.",
+    "Titre ou artiste invalide.": "Invalid title or artist.",
+    "C'est une playlist : colle ce lien seul, puis choisis les titres.":
+        "This is a playlist: paste this link alone, then choose the titles.",
+    "SponsorBlock ne répond pas. Décoche « Retirer les sponsors » et réessaie.":
+        "SponsorBlock is not responding. Untick “Remove sponsors” and try again.",
     "La fin de l'extrait doit être après le début.": "The clip must end after it starts.",
     "Fichier trop volumineux pour le serveur.": "The file is too big for the server.",
     "Délai dépassé : le traitement a pris plus d'une heure.": "Timed out: processing took more than an hour.",

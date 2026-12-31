@@ -1,11 +1,13 @@
+import asyncio
 import re
 import sys
+import time
 from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
-from app import check, formats, i18n, notify, ytdlp
+from app import check, formats, i18n, jobs, notify, ytdlp
 
 ID = "jNQXAC9IVRw"
 CANONICAL = f"https://www.youtube.com/watch?v={ID}"
@@ -219,7 +221,7 @@ def test_default_is_best_quality():
 
 
 def test_notification():
-    text = notify.message("Un titre", "MP4", "Max", 1_500_000_000, CANONICAL, "https://x/api/jobs/a/file", 30)
+    text = notify.message("Un titre", "MP4", "Max", 1_500_000_000, CANONICAL, "https://x/api/jobs/a/file", "30 min")
     assert "**Un titre** · MP4 Max · 1,5 Go" in text
     assert "(https://x/api/jobs/a/file) (expire dans 30 min)" in text
     assert text.endswith(f"[Lien d'origine]({CANONICAL})")
@@ -227,7 +229,7 @@ def test_notification():
 
 def test_notification_is_safe():
     title = "@all **x** [clic](https://evil.com)\n# titre `code`"
-    text = notify.message(title, "MP3", "", 1, "https://tiktok.com/@all/a)b", None, 30)
+    text = notify.message(title, "MP3", "", 1, "https://tiktok.com/@all/a)b", None, "30 min")
     assert "@all" not in text and "](https://evil" not in text and "https://evil" not in text
     assert text.count("\n") == 1 and text.endswith("(https://tiktok.com/%40all/a%29b)")
 
@@ -266,3 +268,77 @@ def test_kuma_url():
     assert check.push_url(base, [], 7) == "https://kuma.example/api/push/abc?status=up&msg=OK%2C+7+sites"
     assert check.push_url(base, ["X"], 7).endswith("/abc?status=down&msg=KO+%3A+X")
     assert all(ytdlp.normalize_url(url) == url for url in check.LINKS.values())
+
+
+@pytest.mark.parametrize("url, mixed, expected", [
+    ("https://www.youtube.com/playlist?list=PL1234567890&si=x", False, "https://www.youtube.com/playlist?list=PL1234567890"),
+    ("https://music.youtube.com/playlist?list=OLAK5uy_abc", False, "https://www.youtube.com/playlist?list=OLAK5uy_abc"),
+    (f"https://www.youtube.com/watch?v={ID}&list=PL1234567890", False, None),
+    (f"https://www.youtube.com/watch?v={ID}&list=PL1234567890", True, "https://www.youtube.com/playlist?list=PL1234567890"),
+    (f"https://youtu.be/{ID}?list=PL1234567890", True, "https://www.youtube.com/playlist?list=PL1234567890"),
+    ("https://soundcloud.com/a-b/sets/c_d?si=1", False, "https://soundcloud.com/a-b/sets/c_d"),
+    ("https://soundcloud.com/a-b/c", True, None),
+    ("https://evil.com/playlist?list=PL1234567890", True, None),
+    ("https://www.youtube.com/playlist?list=../../x1234", False, None),
+    ("https://[bad", True, None),
+])
+def test_playlist_url(url, mixed, expected):
+    assert ytdlp.playlist_url(url, mixed) == expected
+
+
+def test_playlist_summary():
+    result = ytdlp.summarize_playlist({"title": "P", "playlist_count": 9, "entries": [
+        {"url": CANONICAL, "title": "A", "duration": 5}, {"url": CANONICAL, "title": "[Private video]"},
+        {"url": "https://evil.com/x", "title": "B"}, None,
+        {"url": "https://soundcloud.com/a/world-on-fire", "title": None},
+        {"url": "https://api-v2.soundcloud.com/tracks/123", "title": None}]})
+    assert [e["title"] for e in result["entries"]] == ["A", "World on fire", "N° 6"]
+    assert result["count"] == 9
+    assert ytdlp.summarize_playlist({"entries": []}) is None
+
+
+def test_tags_and_sponsors():
+    command = ytdlp.build_command(CANONICAL, "wav", None, "/d", title=r"a\1 %(id)s:b", artist="X")
+    assert command[command.index("title") + 2] == r"a\\1 %(id)s:b"
+    assert "--embed-metadata" in command and command[-2:] == ["--", CANONICAL]
+    assert "--sponsorblock-remove" not in command
+    assert "--sponsorblock-remove" in ytdlp.build_command(CANONICAL, "mp4", "max", "/d", skip_sponsors=True)
+    assert not ytdlp.tag_error(None) and not ytdlp.tag_error("Été 'n\"")
+    assert ytdlp.tag_error("a\nb") and ytdlp.tag_error(3) and ytdlp.tag_error("x" * 151)
+
+
+def finished(manager, name, client, size, keep_long=True):
+    job = jobs.Job(name, CANONICAL, "mp3", "320", client, keep_long=keep_long, status="done", title="T")
+    job.folder.mkdir()
+    job.file = job.folder / "T.mp3"
+    job.file.write_bytes(b"x" * size)
+    manager.jobs[name] = job
+    manager._save(job)
+    return job
+
+
+def test_files_survive_restart_and_quota(tmp_path, monkeypatch):
+    monkeypatch.setattr(jobs, "DATA", tmp_path)
+    monkeypatch.setattr(jobs, "MAX_LONG_BYTES_PER_CLIENT", 100)
+    monkeypatch.setattr(jobs, "MAX_LONG_BYTES", 150)
+    manager = jobs.Manager()
+    a, b, c, d = (finished(manager, *args) for args in
+                  [("a", "A", 80), ("b", "A", 30), ("c", "B", 60), ("d", "C", 40)])
+    assert [job.keep_long for job in (a, b, c, d)] == [True, False, True, False]
+    assert b.shortened and d.shortened and a.expires_at - b.expires_at > 80000
+    old = finished(manager, "old", "A", 1, keep_long=False)
+    record = old.folder / jobs.RECORD
+    record.write_text(record.read_text().replace(str(old.expires_at), str(time.time() - 1)))
+    (tmp_path / "unfinished").mkdir()
+    (tmp_path / "bad").mkdir()
+    (tmp_path / "bad" / jobs.RECORD).write_text("[]")
+
+    async def restart():
+        fresh = jobs.Manager()
+        await fresh.start()
+        await fresh.stop()
+        return fresh
+
+    fresh = asyncio.run(restart())
+    assert set(fresh.jobs) == {"a", "b", "c", "d"} == {path.name for path in tmp_path.iterdir()}
+    assert fresh.jobs["a"].expires_at == a.expires_at and fresh.public(fresh.jobs["b"])["shortened"]

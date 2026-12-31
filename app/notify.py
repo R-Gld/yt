@@ -27,11 +27,11 @@ def human_size(size: int) -> str:
 
 
 def message(title: str | None, label: str, quality: str, size: int, source: str,
-            file_url: str | None, minutes: int) -> str:
+            file_url: str | None, expires: str) -> str:
     details = " ".join(filter(None, (label, quality)))
     lines = [f"⬇️ **{escape(title or 'Sans titre')}** · {details} · {human_size(size)}"]
     if file_url:
-        lines.append(f"[Récupérer le fichier]({file_url}) (expire dans {minutes} min)")
+        lines.append(f"[Récupérer le fichier]({file_url}) (expire dans {expires})")
     # En dernier : kChat affiche l'aperçu du dernier lien.
     lines.append(f"[Lien d'origine]({quote(source, safe=':/?&=%.-_~+,')})")
     return "\n".join(lines)
