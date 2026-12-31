@@ -115,5 +115,6 @@ jobs:
           else
             text="❌ **$name** : la CI a échoué sur \`$GITHUB_REF_NAME\` : [voir les logs]($REPO_URL/actions/runs/$GITHUB_RUN_ID)"
           fi
+          # The answer describes the webhook, and these logs are public: discard it.
           jq -n --arg text "$text" '{text: $text}' |
-            curl -sS --fail --retry 3 --max-time 20 -H 'Content-Type: application/json' -d @- "$WEBHOOK_URL"
+            curl -sS --fail -o /dev/null --retry 3 --max-time 20 -H 'Content-Type: application/json' -d @- "$WEBHOOK_URL"
