@@ -29,12 +29,18 @@ jobs:
     permissions:
       contents: read
       packages: write
+    env:
+      # Provenance and build records embed the GitHub event, with the pusher's email.
+      BUILDX_METADATA_PROVENANCE: disabled
+      DOCKER_BUILD_SUMMARY: false
+      DOCKER_BUILD_RECORD_UPLOAD: false
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
       - uses: docker/build-push-action@v7
         with:
           context: .
+          provenance: false
           load: true
           tags: yt:test
           cache-from: type=gha
@@ -65,6 +71,7 @@ jobs:
       - uses: docker/build-push-action@v7
         with:
           context: .
+          provenance: false
           platforms: linux/amd64
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
