@@ -108,6 +108,10 @@ Replace `yt.example.com` with your own domain, here and in `deploy/yt.example.co
 - **Limits**: durations are at the top of `app/formats.py` (3 hours by default). The rest is at the top of `app/jobs.py`: 50 GB per job, 30 GB always kept free, 100 jobs waiting, and how long files are kept.
 - A restart drops running and waiting jobs. Finished files are kept until they expire.
 
+## Clipeur
+
+`clipeur/` is a separate Mac tool that turns Twitch clips into vertical videos with French subtitles. See [its README](clipeur/README.md).
+
 ## Tests
 
 ```sh
