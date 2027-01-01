@@ -15,8 +15,11 @@ services:
       PUBLIC_URL: ${PUBLIC_URL:-}
       # Facultatif : sonde Push d'Uptime Kuma, prévenue après le test de nuit.
       KUMA_PUSH_URL: ${KUMA_PUSH_URL:-}
+      # Facultatif : premier mot de passe du site, à changer ensuite dans la page Compte.
+      SITE_PASSWORD: ${SITE_PASSWORD:-}
     volumes:
       - data:/data
+      - config:/config
     mem_limit: 2g
     cpus: 2
     cap_drop: [ALL]
@@ -37,3 +40,9 @@ services:
 
 volumes:
   data:
+  config:
+
+# YouTube bloque souvent l'IPv4 des serveurs. Sans IPv6 sur l'hôte, l'IPv4 sert seule.
+networks:
+  default:
+    enable_ipv6: true

@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="__LANG__">
+<head>__HEAD__<title>[[Compte]]</title></head>
+<body>
+<main>
+  <header>
+    <h1>[[Compte]]</h1>
+    <nav><a href="/">[[Retour]]</a>
+    <a href="?lang=__OTHER_LANG__" hreflang="__OTHER_LANG__" lang="__OTHER_LANG__">__OTHER_LANG_NAME__</a></nav>
+  </header>
+
+  <section>
+    <h2>YouTube</h2>
+    <p id="route" role="status"></p>
+    <p class="hint" id="cookie-state"></p>
+    <form id="cookie-form">
+      <div>
+        <label for="cookie">[[Cookie d'un compte YouTube]]</label>
+        <textarea id="cookie" class="paste" rows="4" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="cookie-hint"></textarea>
+        <p class="hint" id="cookie-hint">[[Utilisé seulement quand YouTube bloque le serveur ou demande l'âge. Il n'est plus jamais affiché ensuite.]]</p>
+        <details class="hint">
+          <summary>[[Comment l'obtenir]]</summary>
+          <ol>
+            <li>[[Utilise un compte secondaire : YouTube peut le suspendre.]]</li>
+            <li>[[Ouvre une fenêtre privée et connecte-toi à youtube.com.]]</li>
+            <li>[[Dans le même onglet, ouvre youtube.com/robots.txt.]]</li>
+            <li>[[Ouvre les outils de développement (F12), onglet Réseau, puis recharge la page.]]</li>
+            <li>[[Clique sur robots.txt et copie la valeur de l'en-tête de requête Cookie.]]</li>
+            <li>[[Colle-la ici, puis ferme la fenêtre privée sans te déconnecter.]]</li>
+          </ol>
+          <p>[[Un fichier cookies.txt ou un export JSON marche aussi.]]</p>
+        </details>
+      </div>
+      <button id="cookie-save">[[Tester et enregistrer]]</button>
+      <button type="button" class="secondary" id="cookie-delete" hidden>[[Supprimer le cookie]]</button>
+    </form>
+    <p class="message" id="cookie-message" role="alert"></p>
+  </section>
+
+  <section>
+    <h2>[[Mot de passe]]</h2>
+    <form id="password-form">
+      <input type="text" name="username" autocomplete="username" value="yt" hidden>
+      <div><label for="current">[[Mot de passe actuel]]</label><input id="current" type="password" required autocomplete="current-password"></div>
+      <div><label for="new">[[Nouveau mot de passe]]</label><input id="new" type="password" required minlength="8" maxlength="200" autocomplete="new-password" aria-describedby="new-hint">
+      <p class="hint" id="new-hint">[[8 caractères minimum. Les autres appareils seront déconnectés.]]</p></div>
+      <button>[[Changer le mot de passe]]</button>
+    </form>
+    <p class="message" id="password-message" role="alert"></p>
+  </section>
+
+  <section>
+    <h2>[[Connexion]]</h2>
+    <div class="actions">
+      <button type="button" class="secondary" id="logout">[[Se déconnecter]]</button>
+      <button type="button" class="secondary" id="logout-all">[[Déconnecter tous les appareils]]</button>
+    </div>
+    <p class="message" id="logout-message" role="alert"></p>
+  </section>
+</main>
+<script type="application/json" id="strings">__STRINGS__</script>
+<script>
+const $ = id => document.getElementById(id);
+const STRINGS = JSON.parse($("strings").textContent);
+const t = (text, values = {}) =>
+  (STRINGS[text] ?? text).replace(/\{(\w+)\}/g, (_, key) => values[key]);
+const when = seconds => new Date(seconds * 1000).toLocaleString(document.documentElement.lang, { dateStyle: "medium", timeStyle: "short" });
+
+function say(id, text, failed = false) {
+  $(id).textContent = text;
+  $(id).classList.toggle("failed", failed);
+}
+async function call(method, path, body) {
+  let response;
+  try {
+    response = await fetch(path, {
+      method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body),
+    });
+  } catch {
+    throw new Error(t("Le serveur ne répond pas. Réessaie plus tard."));
+  }
+  if (response.status === 401) location.reload();
+  const data = response.status === 204 ? null : await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data?.error || t("Le serveur ne répond pas. Réessaie plus tard."));
+  return data;
+}
+
+function show(state) {
+  const direct = state.route === "ipv6" || state.route === "ipv4";
+  const text = !state.at ? t("Pas encore testé.")
+    : direct ? t("Accès direct, tout va bien.")
+    : state.route === "cookie" ? t("Accès direct bloqué, le cookie prend le relais.")
+    : t("YouTube bloque le serveur. Ajoute ou renouvelle le cookie.");
+  $("route").textContent = text + (state.at ? ` (${when(state.at)})` : "");
+  $("route").classList.toggle("failed", Boolean(state.at) && !state.route);
+  $("cookie-state").textContent = state.cookie_at
+    ? t("Cookie enregistré, mis à jour le {date}.", { date: when(state.cookie_at) }) : t("Aucun cookie enregistré.");
+  $("cookie-delete").hidden = !state.cookie_at;
+}
+
+// Un export contient souvent tous les sites : seules les lignes de YouTube quittent le navigateur.
+function onlyYoutube(text) {
+  text = text.trim();
+  if (/^[\[{]/.test(text)) {
+    try {
+      const data = JSON.parse(text);
+      return JSON.stringify((data.cookies || data).filter(item => /(^|\.)youtube\.com$/.test(item.domain))
+        .map(({ name, value, domain, path, secure, expirationDate }) => ({ name, value, domain, path, secure, expirationDate })));
+    } catch { return text; }
+  }
+  const lines = text.split(/\r?\n/);
+  const kept = lines.filter(line => /^(#HttpOnly_)?[\w.-]*youtube\.com\s+(TRUE|FALSE)\s/i.test(line.trim()));
+  return kept.length ? kept.join("\n") : text;
+}
+
+$("cookie-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  if (!$("cookie").value.trim()) return say("cookie-message", t("Colle un cookie."), true);
+  $("cookie-save").disabled = true;
+  say("cookie-message", t("Test en cours…"));
+  try {
+    show(await call("PUT", "/api/youtube", { cookie: onlyYoutube($("cookie").value) }));
+    $("cookie").value = "";
+    say("cookie-message", t("Le cookie marche, il est enregistré."));
+  } catch (error) { say("cookie-message", error.message, true); }
+  $("cookie-save").disabled = false;
+});
+$("cookie-delete").addEventListener("click", async () => {
+  try {
+    show(await call("DELETE", "/api/youtube"));
+    say("cookie-message", t("Cookie supprimé."));
+  } catch (error) { say("cookie-message", error.message, true); }
+});
+$("password-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  try {
+    await call("POST", "/api/password", { current: $("current").value, new: $("new").value });
+    event.target.reset();
+    say("password-message", t("Mot de passe changé."));
+  } catch (error) { say("password-message", error.message, true); }
+});
+for (const [id, everywhere] of [["logout", false], ["logout-all", true]]) {
+  $(id).addEventListener("click", async () => {
+    try { await call("POST", "/api/logout", { everywhere }); location.assign("/"); }
+    catch (error) { say("logout-message", error.message, true); }
+  });
+}
+call("GET", "/api/youtube").then(show, error => say("cookie-message", error.message, true));
+</script>
+</body>
+</html>

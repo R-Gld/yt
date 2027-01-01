@@ -4,7 +4,8 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends ffmpeg \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --create-home --uid 10001 app \
- && install -d -o app -g app /srv/yt /opt/venv /data
+ && install -d -o app -g app /srv/yt /opt/venv /data \
+ && install -d -o app -g app -m 700 /config
 
 USER app
 ENV PATH=/opt/venv/bin:$PATH PYTHONUNBUFFERED=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1
@@ -18,6 +19,6 @@ RUN python -m venv /opt/venv \
 COPY entrypoint.sh .
 COPY app ./app
 
-VOLUME /data
+VOLUME ["/data", "/config"]
 EXPOSE 8000
 ENTRYPOINT ["sh", "/srv/yt/entrypoint.sh"]

@@ -1,7 +1,11 @@
 """Routes HTTP."""
 
+import asyncio
+import hashlib
 import ipaddress
 import json
+import os
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -10,7 +14,8 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import formats, i18n, ytdlp
+from . import formats, i18n, youtube, ytdlp
+from .auth import COOKIE, MAX_LENGTH, MIN_LENGTH, SESSION_SECONDS, Auth
 from .jobs import (DiskFull, Job, Manager, PreviewBusy, PreviewFailed, Previews, QueueFull,
                    TooManyJobs)
 
@@ -18,12 +23,18 @@ HERE = Path(__file__).parent
 STATIC = HERE / "static"
 
 
-def render_page(lang: str) -> str:
+auth = Auth(initial=os.environ.get("SITE_PASSWORD", ""))
+STYLE = hashlib.sha256((STATIC / "style.css").read_bytes()).hexdigest()[:12]
+
+
+def render_page(name: str, lang: str) -> str:
     """La page reçoit textes, formats et sites du serveur : rien à recopier."""
     catalogue = formats.catalogue()
     for fmt in catalogue.values():
         fmt["note"] = i18n.translate(fmt["note"], lang)
-    page = (HERE / "index.html").read_text()
+    page = (HERE / f"{name}.html").read_text()
+    page = page.replace("__HEAD__", (HERE / "head.html").read_text()).replace("__STYLE__", STYLE)
+    page = page.replace("__ACCOUNT__", '<a href="/account">[[Compte]]</a> ' if auth.enabled else "")
     page = i18n.MARKER.sub(lambda match: i18n.translate(match[1], lang), page)
     other = "en" if lang == "fr" else "fr"
     return (
@@ -37,7 +48,8 @@ def render_page(lang: str) -> str:
     )
 
 
-PAGES = {lang: render_page(lang) for lang in i18n.LANGUAGES}
+PAGES = {(name, lang): render_page(name, lang)
+         for name in ("index", "login", "account") for lang in i18n.LANGUAGES}
 manager = Manager()
 previews = Previews()
 
@@ -51,6 +63,32 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC))
+
+# Accessibles sans connexion. L'adresse d'un fichier est impossible à deviner, et elle est
+# envoyée dans les notifications.
+OPEN = re.compile(r"/healthz|/static/.+|/api/login|/api/jobs/[\w-]{22}/file")
+
+
+class RequireLogin:
+    """Refuse tout le reste aux visiteurs non connectés, si un mot de passe est défini."""
+
+    def __init__(self, inner) -> None:
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] == "http" and auth.enabled:
+            request = Request(scope)
+            if not OPEN.fullmatch(scope["path"]) and not auth.valid(request.cookies.get(COOKIE)):
+                if scope["path"].startswith("/api/"):
+                    text = i18n.translate("Connecte-toi d'abord.", language(request))
+                    response = JSONResponse({"error": text}, 401)
+                else:
+                    response = page(request, "login")
+                return await response(scope, receive, send)
+        await self.inner(scope, receive, send)
+
+
+app.add_middleware(RequireLogin)
 
 
 @app.exception_handler(StarletteHTTPException)
@@ -72,6 +110,8 @@ def language(request: Request) -> str:
 
 def public(request: Request, job: Job) -> dict:
     data = manager.public(job)
+    if auth.enabled and data["error"] == ytdlp.SITE_BLOCKED_ERROR and ytdlp.is_youtube(job.url):
+        data["error"] = ytdlp.BLOCKED_ERROR
     return {**data, "error": i18n.translate(data["error"], language(request))}
 
 
@@ -82,15 +122,19 @@ def find(job_id: str) -> Job:
     return job
 
 
-@app.get("/")
-async def index(request: Request):
+def page(request: Request, name: str) -> HTMLResponse:
     chosen = request.query_params.get("lang")
     lang = chosen if chosen in i18n.LANGUAGES else language(request)
-    response = HTMLResponse(PAGES[lang], headers={
+    response = HTMLResponse(PAGES[name, lang], headers={
         "Cache-Control": "no-cache", "Vary": "Accept-Language, Cookie"})
     if chosen in i18n.LANGUAGES:
         response.set_cookie("lang", lang, max_age=365 * 86400, httponly=True, samesite="lax")
     return response
+
+
+@app.get("/")
+async def index(request: Request):
+    return page(request, "index")
 
 
 @app.get("/healthz")
@@ -123,13 +167,15 @@ async def read_body(request: Request) -> dict:
         body = None
     if not isinstance(body, dict):
         raise HTTPException(422, "Requête invalide.")
-    if not isinstance(body.get("url"), str):
-        body["url"] = ""
     return body
 
 
+def raw_url(body: dict) -> str:
+    return body["url"] if isinstance(body.get("url"), str) else ""
+
+
 def video_url(body: dict) -> str:
-    url = ytdlp.normalize_url(body["url"])
+    url = ytdlp.normalize_url(raw_url(body))
     if not url:
         raise HTTPException(400, "Ce lien n'est pas valide ou vient d'un site non pris en charge.")
     return url
@@ -139,7 +185,7 @@ def video_url(body: dict) -> str:
 async def preview(request: Request):
     """Aperçu d'une vidéo, ou {"playlist": …} pour un lien de playlist."""
     body = await read_body(request)
-    playlist = ytdlp.playlist_url(body["url"], mixed=body.get("playlist") is True)
+    playlist = ytdlp.playlist_url(raw_url(body), mixed=body.get("playlist") is True)
     url = playlist or video_url(body)
     try:
         result = await previews.get(url, client_key(request), bool(playlist))
@@ -147,13 +193,16 @@ async def preview(request: Request):
     except PreviewBusy:
         raise HTTPException(429, "Trop d'aperçus en cours.")
     except PreviewFailed as exc:
-        raise HTTPException(422, str(exc))
+        text = str(exc)
+        if auth.enabled and text == ytdlp.SITE_BLOCKED_ERROR and ytdlp.is_youtube(url):
+            text = ytdlp.BLOCKED_ERROR
+        raise HTTPException(422, text)
 
 
 @app.post("/api/jobs", status_code=202)
 async def create_job(request: Request):
     body = await read_body(request)
-    if ytdlp.playlist_url(body["url"]):
+    if ytdlp.playlist_url(raw_url(body)):
         raise HTTPException(422, "C'est une playlist : colle ce lien seul, puis choisis les titres.")
     url = video_url(body)
     fmt, quality = body.get("format"), body.get("quality")
@@ -211,3 +260,99 @@ async def get_file(job_id: str):
     if job.status != "done":
         raise HTTPException(404, "Le fichier n'est pas disponible.")
     return FileResponse(job.file, filename=job.file.name)
+
+
+# --- Compte : seulement si un mot de passe est défini ---
+
+login_slots = asyncio.Semaphore(2)  # vérifier un mot de passe coûte cher, exprès
+cookie_lock = asyncio.Lock()
+
+
+def require_account() -> None:
+    if not auth.enabled:
+        raise HTTPException(404, "Page introuvable.")
+
+
+def open_session(request: Request, response: Response) -> Response:
+    response.set_cookie(COOKIE, auth.token(), max_age=SESSION_SECONDS, httponly=True, samesite="lax",
+                        secure=request.headers.get("x-forwarded-proto") == "https")
+    return response
+
+
+async def verify(request: Request, password) -> None:
+    client = client_key(request)
+    async with login_slots:
+        if auth.too_many(client):
+            raise HTTPException(429, "Trop d'essais. Réessaie dans 15 minutes.")
+        if (not isinstance(password, str) or len(password) > MAX_LENGTH
+                or not await asyncio.to_thread(auth.check, password)):
+            auth.failed(client)
+            raise HTTPException(403, "Mot de passe incorrect.")
+
+
+@app.get("/account")
+async def account(request: Request):
+    require_account()
+    return page(request, "account")
+
+
+@app.post("/api/login", status_code=204)
+async def login(request: Request):
+    require_account()
+    await verify(request, (await read_body(request)).get("password"))
+    return open_session(request, Response(status_code=204))
+
+
+@app.post("/api/logout", status_code=204)
+async def logout(request: Request):
+    require_account()
+    if (await read_body(request)).get("everywhere") is True:
+        auth.logout_everywhere()
+    response = Response(status_code=204)
+    response.delete_cookie(COOKIE)
+    return response
+
+
+@app.post("/api/password", status_code=204)
+async def change_password(request: Request):
+    require_account()
+    body = await read_body(request)
+    new = body.get("new")
+    if not isinstance(new, str) or not MIN_LENGTH <= len(new) <= MAX_LENGTH:
+        raise HTTPException(422, "Le mot de passe doit faire au moins 8 caractères.")
+    await verify(request, body.get("current"))
+    await asyncio.to_thread(auth.set_password, new)
+    return open_session(request, Response(status_code=204))
+
+
+def youtube_state() -> dict:
+    """Jamais le cookie lui-même."""
+    saved = youtube.COOKIES.stat().st_mtime if youtube.COOKIES.exists() else None
+    return {**youtube.status(), "cookie_at": saved}
+
+
+@app.get("/api/youtube")
+async def get_youtube():
+    require_account()
+    return youtube_state()
+
+
+@app.put("/api/youtube")
+async def set_youtube(request: Request):
+    require_account()
+    text = (await read_body(request)).get("cookie")
+    cookies = youtube.parse_cookies(text) if isinstance(text, str) else None
+    if not cookies:
+        raise HTTPException(422, "Ce n'est pas le cookie d'un compte YouTube connecté (LOGIN_INFO manque).")
+    async with cookie_lock:
+        if problem := await asyncio.to_thread(youtube.test_cookies, cookies):
+            raise HTTPException(422, problem)
+        youtube.save_cookies(cookies)
+    return youtube_state()
+
+
+@app.delete("/api/youtube")
+async def delete_youtube():
+    require_account()
+    youtube.COOKIES.unlink(missing_ok=True)
+    return youtube_state()

@@ -12,7 +12,7 @@ from collections import Counter, deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import formats, notify, ytdlp
+from . import formats, notify, youtube, ytdlp
 
 DATA = Path("/data")
 MAX_RUNNING = 3
@@ -292,7 +292,7 @@ class Manager:
         command = ytdlp.build_command(job.url, job.format, job.quality, str(job.folder),
                                       job.start, job.end, job.tag_title, job.tag_artist,
                                       job.skip_sponsors)
-        code = await self._process(job, command, self._read_ytdlp)
+        code = await self._download(job, command)
         if job.stop_error:
             return job.stop_error
         if code == FILTER_REJECTED:
@@ -316,6 +316,34 @@ class Manager:
                                               job.start, job.end)
             return await self._ffmpeg(job, command, target, job.file)
         return None
+
+    async def _download(self, job: Job, command: list[str]) -> int:
+        """Lance yt-dlp, en changeant de voie si YouTube bloque le serveur."""
+        left = youtube.routes(job.url)
+        route = left.pop(0)
+        while True:
+            with youtube.session(route) as options:
+                code = await self._process(job, youtube.with_options(command, options),
+                                           self._read_ytdlp)
+            if job.stopping:
+                return code
+            if code in (0, FILTER_REJECTED):
+                if route:
+                    youtube.remember(route)
+                return code
+            errors = "\n".join(job.errors)
+            following = youtube.next_route(left, errors)
+            if not following:
+                if route and youtube.is_blocked(errors):
+                    youtube.remember(None)
+                return code
+            left.remove(following)
+            log.info("tâche %s : YouTube refuse la voie %s, essai par %s", job.id, route, following)
+            route = following
+            await remove(job.folder)
+            job.folder.mkdir()
+            job.errors.clear()
+            job.meta, job.file, job.progress, job.status = {}, None, None, "downloading"
 
     async def _convert(self, job: Job) -> str | None:
         out: list[str] = []
@@ -472,6 +500,34 @@ class Previews:
 
     async def _fetch(self, url: str, playlist: bool) -> dict:
         command = (ytdlp.build_playlist_command if playlist else ytdlp.build_preview_command)(url)
+        left = youtube.routes(url)
+        route = left.pop(0)
+        while True:
+            with youtube.session(route) as options:
+                code, out, errors = await self._run(youtube.with_options(command, options))
+            if code == 0:
+                if route:
+                    youtube.remember(route)
+                break
+            following = youtube.next_route(left, errors)
+            if not following:
+                if route and youtube.is_blocked(errors):
+                    youtube.remember(None)
+                log.info("aperçu %s : %s", url, errors)
+                raise PreviewFailed(ytdlp.translate_error(errors))
+            left.remove(following)
+            route = following
+        if not out.strip():
+            raise PreviewFailed(ytdlp.NOT_FOUND_ERROR)
+        info = json.loads(out.splitlines()[0])
+        if not playlist:
+            return ytdlp.summarize(info)
+        result = ytdlp.summarize_playlist(info or {})
+        if not result:
+            raise PreviewFailed(ytdlp.NOT_FOUND_ERROR)
+        return result
+
+    async def _run(self, command: list[str]) -> tuple[int, bytes, str]:
         proc = await asyncio.create_subprocess_exec(
             *command, stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
@@ -482,17 +538,6 @@ class Previews:
             raise PreviewFailed("Le site met trop de temps à répondre.")
         finally:
             await kill_group(proc)
-        if proc.returncode != 0:
-            errors = [line for line in err.decode(errors="replace").splitlines()
-                      if line.startswith("ERROR")]
-            log.info("aperçu %s : %s", url, " / ".join(errors))
-            raise PreviewFailed(ytdlp.translate_error("\n".join(errors)))
-        if not out.strip():
-            raise PreviewFailed(ytdlp.NOT_FOUND_ERROR)
-        info = json.loads(out.splitlines()[0])
-        if not playlist:
-            return ytdlp.summarize(info)
-        result = ytdlp.summarize_playlist(info or {})
-        if not result:
-            raise PreviewFailed(ytdlp.NOT_FOUND_ERROR)
-        return result
+        errors = [line for line in err.decode(errors="replace").splitlines()
+                  if line.startswith("ERROR")]
+        return proc.returncode, out, "\n".join(errors)

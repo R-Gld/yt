@@ -43,6 +43,8 @@ SITES = {
 DOMAINS = {domain for domains in SITES.values() for domain in domains}
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 
+BLOCKED_ERROR = "YouTube bloque le serveur. Ajoute ou renouvelle le cookie dans la page Compte."
+SITE_BLOCKED_ERROR = "Le site bloque temporairement le serveur. Réessaie plus tard."
 GENERIC_ERROR = "Le téléchargement a échoué."
 LIVE_ERROR = "Les directs et les vidéos à venir ne sont pas pris en charge."
 RANGE_ERROR = "Le début de l'extrait dépasse la fin de la vidéo."
@@ -56,7 +58,7 @@ ERRORS = [
     (("confirm your age", "age-restricted", "inappropriate for some users"),
      "Cette vidéo est soumise à une limite d'âge."),
     (("not a bot", "http error 403", "http error 429"),
-     "Le site bloque temporairement le serveur. Réessaie plus tard."),
+     SITE_BLOCKED_ERROR),
     (("live event will begin", "premieres in", "premiere will begin"), LIVE_ERROR),
     (("private video", "video is private", "video unavailable", "video is unavailable",
       "video is not available", "video is no longer available", "has been removed",

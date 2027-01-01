@@ -66,6 +66,91 @@ EN = {
     "Écris le temps comme 45, 1:30 ou 1:02:30.": "Write times like 45, 1:30 or 1:02:30.",
     "Connexion perdue, nouvelle tentative…": "Connection lost, retrying…",
     "Le serveur ne répond pas. Réessaie plus tard.": "The server is not responding. Try again later.",
+    # Connexion et compte
+    "Connexion":
+        "Sign in",
+    "Mot de passe":
+        "Password",
+    "Se connecter":
+        "Sign in",
+    "Compte":
+        "Account",
+    "Retour":
+        "Back",
+    "Cookie d'un compte YouTube":
+        "Cookie of a YouTube account",
+    "Utilisé seulement quand YouTube bloque le serveur ou demande l'âge. Il n'est plus jamais affiché ensuite.":
+        "Only used when YouTube blocks the server or asks for your age. It is never displayed again.",
+    "Comment l'obtenir":
+        "How to get it",
+    "Utilise un compte secondaire : YouTube peut le suspendre.":
+        "Use a secondary account: YouTube may suspend it.",
+    "Ouvre une fenêtre privée et connecte-toi à youtube.com.":
+        "Open a private window and sign in to youtube.com.",
+    "Dans le même onglet, ouvre youtube.com/robots.txt.":
+        "In the same tab, open youtube.com/robots.txt.",
+    "Ouvre les outils de développement (F12), onglet Réseau, puis recharge la page.":
+        "Open the developer tools (F12), Network tab, then reload the page.",
+    "Clique sur robots.txt et copie la valeur de l'en-tête de requête Cookie.":
+        "Click robots.txt and copy the value of the Cookie request header.",
+    "Colle-la ici, puis ferme la fenêtre privée sans te déconnecter.":
+        "Paste it here, then close the private window without signing out.",
+    "Un fichier cookies.txt ou un export JSON marche aussi.":
+        "A cookies.txt file or a JSON export also works.",
+    "Tester et enregistrer":
+        "Test and save",
+    "Supprimer le cookie":
+        "Delete the cookie",
+    "Mot de passe actuel":
+        "Current password",
+    "Nouveau mot de passe":
+        "New password",
+    "8 caractères minimum. Les autres appareils seront déconnectés.":
+        "8 characters minimum. Other devices will be signed out.",
+    "Changer le mot de passe":
+        "Change password",
+    "Se déconnecter":
+        "Sign out",
+    "Déconnecter tous les appareils":
+        "Sign out all devices",
+    "Pas encore testé.":
+        "Not tested yet.",
+    "Accès direct, tout va bien.":
+        "Direct access, all good.",
+    "Accès direct bloqué, le cookie prend le relais.":
+        "Direct access is blocked, the cookie takes over.",
+    "YouTube bloque le serveur. Ajoute ou renouvelle le cookie.":
+        "YouTube is blocking the server. Add or renew the cookie.",
+    "Cookie enregistré, mis à jour le {date}.":
+        "Cookie saved, updated on {date}.",
+    "Aucun cookie enregistré.":
+        "No cookie saved.",
+    "Colle un cookie.":
+        "Paste a cookie.",
+    "Test en cours…":
+        "Testing…",
+    "Le cookie marche, il est enregistré.":
+        "The cookie works and has been saved.",
+    "Cookie supprimé.":
+        "Cookie deleted.",
+    "Mot de passe changé.":
+        "Password changed.",
+    "Connecte-toi d'abord.":
+        "Sign in first.",
+    "Trop d'essais. Réessaie dans 15 minutes.":
+        "Too many attempts. Try again in 15 minutes.",
+    "Mot de passe incorrect.":
+        "Wrong password.",
+    "Le mot de passe doit faire au moins 8 caractères.":
+        "The password must be at least 8 characters long.",
+    "Ce n'est pas le cookie d'un compte YouTube connecté (LOGIN_INFO manque).":
+        "This is not the cookie of a signed-in YouTube account (LOGIN_INFO is missing).",
+    "Ce cookie est expiré ou déconnecté. Exporte-le à nouveau depuis une fenêtre privée.":
+        "This cookie is expired or signed out. Export it again from a private window.",
+    "YouTube refuse ce cookie pour l'instant.":
+        "YouTube is refusing this cookie for now.",
+    "YouTube bloque le serveur. Ajoute ou renouvelle le cookie dans la page Compte.":
+        "YouTube is blocking the server. Add or renew the cookie in the Account page.",
     # Formats
     "sans réencodage": "no re-encoding",
     "format du web": "web format",

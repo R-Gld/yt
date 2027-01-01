@@ -1,4 +1,5 @@
 import asyncio
+import json
 import re
 import sys
 import time
@@ -7,7 +8,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
-from app import check, formats, i18n, jobs, notify, ytdlp
+from app import auth, check, formats, i18n, jobs, notify, youtube, ytdlp
 
 ID = "jNQXAC9IVRw"
 CANONICAL = f"https://www.youtube.com/watch?v={ID}"
@@ -238,7 +239,7 @@ APP = Path(ytdlp.__file__).parent
 
 
 def test_every_text_is_translated():
-    page = (APP / "index.html").read_text()
+    page = "".join(path.read_text() for path in APP.glob("*.html"))
     used = set(i18n.MARKER.findall(page)) | set(re.findall(r'\bt\("(.+?)"[,)]', page))
     assert len(used) > 30
     used |= {spec.note for spec in formats.FORMATS.values()} - {""}
@@ -248,6 +249,7 @@ def test_every_text_is_translated():
              for limit in (spec.limit, spec.clip_limit)}
     main = (APP / "main.py").read_text()
     used |= set(re.findall(r'HTTPException\(\d+, "(.+?)"\)', main))
+    used |= set(re.findall(r'return "(.+?)"$', (APP / "youtube.py").read_text(), re.M)) - {"délai dépassé"}
     jobs = (APP / "jobs.py").read_text()
     used |= set(re.findall(r'stop_error = "(.+?)"', jobs)) | set(re.findall(r'PreviewFailed\("(.+?)"\)', jobs))
     same = {"Windows", "Flash", "MPEG-2, DVD", "AAC, Apple", "Vorbis", "radio"}
@@ -342,3 +344,84 @@ def test_files_survive_restart_and_quota(tmp_path, monkeypatch):
     fresh = asyncio.run(restart())
     assert set(fresh.jobs) == {"a", "b", "c", "d"} == {path.name for path in tmp_path.iterdir()}
     assert fresh.jobs["a"].expires_at == a.expires_at and fresh.public(fresh.jobs["b"])["shortened"]
+
+
+LINE = ".youtube.com\tTRUE\t/\tTRUE\t1999999999\t{}\tv{}"
+COOKIE_FILE = "\n".join(["# Netscape HTTP Cookie File", "#HttpOnly_" + LINE.format("LOGIN_INFO", 1),
+                         LINE.format("SAPISID", 2), ".google.com\tTRUE\t/\tTRUE\t0\tSID\tsecret"])
+
+
+@pytest.mark.parametrize("text", [
+    COOKIE_FILE, COOKIE_FILE.replace("\t", "    "), COOKIE_FILE.replace("\n", "\r\n"),
+    "Cookie: LOGIN_INFO=v1; SAPISID=v2", "LOGIN_INFO=v1; x=a=b; SAPISID=v2",
+    json.dumps([{"domain": ".youtube.com", "name": "LOGIN_INFO", "value": "v1", "expirationDate": 1.5},
+                {"domain": ".youtube.com", "name": "SAPISID", "value": "v2", "secure": True},
+                {"domain": ".evilyoutube.com", "name": "SID", "value": "secret"}]),
+])
+def test_cookies_accepted(text):
+    result = youtube.parse_cookies(text)
+    assert result.startswith(youtube.HEADER) and "LOGIN_INFO\tv1" in result and "SAPISID\tv2" in result
+    assert "secret" not in result
+    assert all(line.count("\t") == 6 for line in result.splitlines()[1:])
+
+
+@pytest.mark.parametrize("text", ["", "bonjour", "{", "[1]", "{}", '{"cookies": 3}', "SAPISID=x; PREF=y",
+                                  COOKIE_FILE.replace("LOGIN_INFO", "X")])
+def test_cookies_refused(text):
+    assert youtube.parse_cookies(text) is None
+
+
+def test_routes(tmp_path, monkeypatch):
+    monkeypatch.setattr(youtube, "COOKIES", tmp_path / "c")
+    monkeypatch.setattr(youtube, "STATUS", tmp_path / "s")
+    monkeypatch.setattr(youtube, "has_ipv6", lambda: True)
+    assert youtube.routes("https://x.com/a") == [None]
+    assert youtube.routes(CANONICAL) == ["ipv6", "ipv4"]
+    youtube.save_cookies(COOKIE_FILE)
+    assert youtube.routes(CANONICAL) == ["cookie", "ipv6", "ipv4"]  # tout juste enregistré
+    youtube.STATUS.write_text(json.dumps({"route": "cookie", "at": time.time() - 3600}))
+    assert youtube.routes(CANONICAL) == ["ipv6", "ipv4", "cookie"]
+    bot = "ERROR: Sign in to confirm you’re not a bot"
+    assert youtube.next_route(["ipv4", "cookie"], bot) == "ipv4" and youtube.next_route([], bot) is None
+    assert youtube.next_route(["ipv4", "cookie"], "Sign in to confirm your age") == "cookie"
+    assert youtube.next_route(["ipv4"], "Sign in to confirm your age") is None
+    assert youtube.next_route(["ipv4"], "Video unavailable") is None
+
+
+def test_cookie_session(tmp_path, monkeypatch):
+    monkeypatch.setattr(youtube, "COOKIES", tmp_path / "c")
+    monkeypatch.setattr(youtube, "has_ipv6", lambda: False)
+    auth.write_private(youtube.COOKIES, COOKIE_FILE)
+    assert youtube.COOKIES.stat().st_mode & 0o777 == 0o600
+    def use(content):
+        with youtube.session("cookie") as options:
+            path = Path(options[1])
+            assert path.stat().st_mode & 0o777 == 0o600
+            path.write_text(content)
+        assert not path.exists()
+    use("# déconnecté")
+    assert youtube.COOKIES.read_text() == COOKIE_FILE
+    use(COOKIE_FILE + "\n")
+    assert youtube.COOKIES.read_text() == COOKIE_FILE + "\n"
+
+
+def test_auth(tmp_path):
+    assert not auth.Auth(tmp_path).enabled
+    first = auth.Auth(tmp_path, "mot de passe")
+    assert first.enabled and first.check("mot de passe") and not first.check("autre")
+    assert "mot de passe" not in first.path.read_text()
+    token = first.token()
+    again = auth.Auth(tmp_path, "ignoré car déjà défini")
+    assert again.valid(token) and again.check("mot de passe")
+    expired = str(int(time.time()) - 1)
+    for bad in (None, "", "x", token + "0", "9" + token, f"{expired}.{again._sign(expired)}", "é.é", "²." + "a" * 64):
+        assert not again.valid(bad)
+    again.logout_everywhere()
+    assert not again.valid(token) and again.check("mot de passe")
+    for _ in range(auth.MAX_FAILURES):
+        assert not again.too_many("A")
+        again.failed("A")
+    assert again.too_many("A") and not again.too_many("B")
+    first.path.write_text("{}")
+    with pytest.raises(KeyError):
+        auth.Auth(tmp_path, "x")

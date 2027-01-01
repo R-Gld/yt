@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="__LANG__">
+<head>__HEAD__<title>[[Connexion]]</title></head>
+<body>
+<main>
+  <header>
+    <h1>[[Connexion]]</h1>
+    <a href="?lang=__OTHER_LANG__" hreflang="__OTHER_LANG__" lang="__OTHER_LANG__">__OTHER_LANG_NAME__</a>
+  </header>
+  <form id="form">
+    <input type="text" name="username" autocomplete="username" value="yt" hidden>
+    <div>
+      <label for="password">[[Mot de passe]]</label>
+      <input id="password" type="password" required autofocus autocomplete="current-password">
+    </div>
+    <button id="submit">[[Se connecter]]</button>
+  </form>
+  <p id="error" role="alert"></p>
+</main>
+<script type="application/json" id="strings">__STRINGS__</script>
+<script>
+const $ = id => document.getElementById(id);
+const STRINGS = JSON.parse($("strings").textContent);
+const t = text => STRINGS[text] ?? text;
+$("form").addEventListener("submit", async event => {
+  event.preventDefault();
+  $("submit").disabled = true;
+  $("error").textContent = "";
+  try {
+    const response = await fetch("/api/login", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: $("password").value }),
+    });
+    if (response.ok) return location.reload();   // garde un lien reçu par /?url=…
+    $("error").textContent = (await response.json()).error;
+    $("password").select();
+  } catch {
+    $("error").textContent = t("Le serveur ne répond pas. Réessaie plus tard.");
+  }
+  $("submit").disabled = false;
+});
+</script>
+</body>
+</html>
