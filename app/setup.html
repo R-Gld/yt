@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="__LANG__">
+<head>__HEAD__<title>[[Bienvenue]]</title></head>
+<body>
+<main>
+  <header>
+    <h1>[[Bienvenue]]</h1>
+    <a href="?lang=__OTHER_LANG__" hreflang="__OTHER_LANG__" lang="__OTHER_LANG__">__OTHER_LANG_NAME__</a>
+  </header>
+  <p class="hint intro">[[Crée le compte administrateur. Il pourra ensuite ajouter les autres.]]</p>
+  <form id="form">
+    <div>
+      <label for="name">[[Nom d'utilisateur]]</label>
+      <input id="name" type="text" required autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32" autofocus>
+    </div>
+    <div>
+      <label for="password">[[Mot de passe]]</label>
+      <input id="password" type="password" required autocomplete="new-password" minlength="8" maxlength="200" aria-describedby="password-hint">
+      <p class="hint" id="password-hint">[[8 caractères minimum.]]</p>
+    </div>
+    <div id="code-box">
+      <label for="code">[[Code d'installation]]</label>
+      <input id="code" type="text" required autocomplete="off" aria-describedby="code-hint">
+      <p class="hint" id="code-hint">[[C'est la valeur de SETUP_CODE sur le serveur.]]</p>
+    </div>
+    <button id="submit">[[Créer le compte]]</button>
+  </form>
+  <p id="error" role="alert"></p>
+</main>
+<script type="application/json" id="strings">__STRINGS__</script>
+<script>
+const $ = id => document.getElementById(id);
+const STRINGS = JSON.parse($("strings").textContent);
+const t = text => STRINGS[text] ?? text;
+// Le lien d'installation porte le code après #, jamais envoyé ni journalisé par le serveur web.
+const code = new URLSearchParams(location.hash.slice(1)).get("code");
+if (code) { $("code").value = code; $("code-box").hidden = true; }
+$("form").addEventListener("submit", async event => {
+  event.preventDefault();
+  $("submit").disabled = true;
+  $("error").textContent = "";
+  try {
+    const response = await fetch("/api/setup", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: $("name").value, password: $("password").value, code: $("code").value }),
+    });
+    if (response.ok) return location.replace("/account");
+    $("error").textContent = (await response.json()).error;
+    $("code-box").hidden = false;
+  } catch {
+    $("error").textContent = t("Le serveur ne répond pas. Réessaie plus tard.");
+  }
+  $("submit").disabled = false;
+});
+</script>
+</body>
+</html>

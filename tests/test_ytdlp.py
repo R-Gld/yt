@@ -248,6 +248,7 @@ def test_every_text_is_translated():
     used |= {ytdlp.too_long_error(limit) for spec in formats.FORMATS.values()
              for limit in (spec.limit, spec.clip_limit)}
     main = (APP / "main.py").read_text()
+    used |= set(re.findall(r'verify\(request, "(.+?)"', main))
     used |= set(re.findall(r'HTTPException\(\d+, "(.+?)"\)', main))
     used |= set(re.findall(r'return "(.+?)"$', (APP / "youtube.py").read_text(), re.M)) - {"délai dépassé"}
     jobs = (APP / "jobs.py").read_text()
@@ -405,23 +406,48 @@ def test_cookie_session(tmp_path, monkeypatch):
     assert youtube.COOKIES.read_text() == COOKIE_FILE + "\n"
 
 
-def test_auth(tmp_path):
+def test_accounts(tmp_path):
     assert not auth.Auth(tmp_path).enabled
-    first = auth.Auth(tmp_path, "mot de passe")
-    assert first.enabled and first.check("mot de passe") and not first.check("autre")
+    first = auth.Auth(tmp_path, "code")
+    assert first.enabled and not first.users and not first.check("ana", "")
+    assert not first.create_first("", "ana", "mot de passe") and not first.create_first("é", "ana", "x")
+    assert first.create_first("code", "ana", "mot de passe")
+    assert not first.create_first("code", "eve", "mot de passe")
+    assert first.check("ana", "mot de passe") and not first.check("ana", "autre") and not first.check("bob", "")
     assert "mot de passe" not in first.path.read_text()
-    token = first.token()
-    again = auth.Auth(tmp_path, "ignoré car déjà défini")
-    assert again.valid(token) and again.check("mot de passe")
+
+    token = first.token("ana")
+    again = auth.Auth(tmp_path)  # le code ne sert plus
+    assert again.enabled and again.identify(token)["name"] == "ana" and again.identify(token)["admin"]
+    user = again.users["ana"]
     expired = str(int(time.time()) - 1)
-    for bad in (None, "", "x", token + "0", "9" + token, f"{expired}.{again._sign(expired)}", "é.é", "²." + "a" * 64):
-        assert not again.valid(bad)
-    again.logout_everywhere()
-    assert not again.valid(token) and again.check("mot de passe")
+    for bad in (None, "", "x", "a.b.c", token + "0", "0" + token, f"{user['id']}.{expired}.{again._sign(user, expired)}", "é.1.é", "a.².b"):
+        assert again.identify(bad) is None
+
+    password = again.add("bob", False)
+    assert again.check("bob", password) and again.add("bob", True) is None
+    bob = again.token("bob")
+    assert not again.identify(bob)["admin"] and again.identify(bob.replace(again.users["bob"]["id"], user["id"])) is None
+    assert not again.update("ana", admin=False) and not again.remove("ana")  # dernier admin
+    assert first.identify(bob)["name"] == "bob"  # fichier relu
+    again.logout_everywhere("bob")
+    assert again.identify(bob) is None and again.identify(token) and again.check("bob", password)
+    bob = again.token("bob")
+    assert again.set_password("bob", "nouveau mdp") and again.identify(bob) is None
+    bob = again.token("bob")
+    assert again.remove("bob") and again.identify(bob) is None and not again.remove("bob")
+
     for _ in range(auth.MAX_FAILURES):
         assert not again.too_many("A")
         again.failed("A")
     assert again.too_many("A") and not again.too_many("B")
-    first.path.write_text("{}")
+
+
+def test_old_or_broken_accounts(tmp_path):
+    path = tmp_path / "auth.json"
+    path.write_text(json.dumps({"salt": "00", "hash": "x", "secret": "00"}))  # version 1.5.0
+    old = auth.Auth(tmp_path, "code")
+    assert old.enabled and not old.users and old.create_first("code", "ana", "mot de passe")
+    path.write_text("{}")
     with pytest.raises(KeyError):
-        auth.Auth(tmp_path, "x")
+        auth.Auth(tmp_path, "code")

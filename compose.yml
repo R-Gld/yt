@@ -15,8 +15,8 @@ services:
       PUBLIC_URL: ${PUBLIC_URL:-}
       # Facultatif : sonde Push d'Uptime Kuma, prévenue après le test de nuit.
       KUMA_PUSH_URL: ${KUMA_PUSH_URL:-}
-      # Facultatif : premier mot de passe du site, à changer ensuite dans la page Compte.
-      SITE_PASSWORD: ${SITE_PASSWORD:-}
+      # Facultatif : active les comptes. Ce code est demandé pour créer le premier administrateur.
+      SETUP_CODE: ${SETUP_CODE:-}
     volumes:
       - data:/data
       - config:/config

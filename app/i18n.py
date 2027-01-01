@@ -149,6 +149,66 @@ EN = {
         "This cookie is expired or signed out. Export it again from a private window.",
     "YouTube refuse ce cookie pour l'instant.":
         "YouTube is refusing this cookie for now.",
+    "Bienvenue":
+        "Welcome",
+    "Crée le compte administrateur. Il pourra ensuite ajouter les autres.":
+        "Create the administrator account. It can then add the others.",
+    "Nom d'utilisateur":
+        "Username",
+    "8 caractères minimum.":
+        "8 characters minimum.",
+    "Code d'installation":
+        "Setup code",
+    "C'est la valeur de SETUP_CODE sur le serveur.":
+        "This is the value of SETUP_CODE on the server.",
+    "Créer le compte":
+        "Create account",
+    "Comptes":
+        "Accounts",
+    "Ajouter un compte":
+        "Add an account",
+    "Administrateur":
+        "Administrator",
+    "Utilisateur":
+        "User",
+    "toi":
+        "you",
+    "Copier":
+        "Copy",
+    "Copié":
+        "Copied",
+    "Il ne sera plus affiché. La personne pourra le changer dans sa page Compte.":
+        "It will not be shown again. They can change it in their Account page.",
+    "Mot de passe de {name} :":
+        "Password for {name}:",
+    "Retirer admin":
+        "Remove admin",
+    "Rendre admin":
+        "Make admin",
+    "Supprimer":
+        "Delete",
+    "Donner un nouveau mot de passe à {name} ? L'ancien ne marchera plus.":
+        "Give {name} a new password? The old one will stop working.",
+    "Supprimer le compte {name} ?":
+        "Delete the account {name}?",
+    "Connecté en tant que {name}.":
+        "Signed in as {name}.",
+    "Réservé aux administrateurs.":
+        "Administrators only.",
+    "Le nom doit faire 2 à 32 caractères : lettres sans accent, chiffres, point, tiret.":
+        "The name must be 2 to 32 characters long: plain letters, digits, dot, hyphen.",
+    "Code d'installation incorrect.":
+        "Wrong setup code.",
+    "Nom ou mot de passe incorrect.":
+        "Wrong username or password.",
+    "Ce nom est déjà pris.":
+        "This name is already taken.",
+    "Tu ne peux pas faire ça sur ton propre compte.":
+        "You cannot do this to your own account.",
+    "Ce compte n'existe pas.":
+        "This account does not exist.",
+    "YouTube bloque le serveur. Préviens un administrateur du site.":
+        "YouTube is blocking the server. Tell a site administrator.",
     "YouTube bloque le serveur. Ajoute ou renouvelle le cookie dans la page Compte.":
         "YouTube is blocking the server. Add or renew the cookie in the Account page.",
     # Formats

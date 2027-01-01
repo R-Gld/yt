@@ -3,7 +3,7 @@
 [![CI](https://github.com/R-Gld/yt/actions/workflows/ci.yml/badge.svg)](https://github.com/R-Gld/yt/actions/workflows/ci.yml)
 
 A small self-hosted web page to download video or audio in 25 formats, powered by yt-dlp and ffmpeg.
-It can be public, or protected by a shared password. The interface is in English and French, following the browser language.
+It can be public, or reserved for people with an account. The interface is in English and French, following the browser language.
 
 ## Supported sites
 
@@ -22,12 +22,12 @@ The list is `SITES` in `app/ytdlp.py`. It is closed on purpose: accepting any li
 - **Title and artist**: editable before downloading audio. AAC, AC3 and MP2 files cannot store them, so only the file name changes.
 - **Sponsor removal** (off by default): on YouTube, removes the sponsored segments reported by [SponsorBlock](https://sponsor.ajay.app) users. Not available for clips.
 - **Retention**: files are kept for 30 minutes, or 24 hours if the visitor asks for it. Past 20 GB per visitor or 60 GB overall, 24-hour files fall back to 30 minutes.
-- **Login** (optional): one shared password, remembered for a year on each device. Links to finished files still work without signing in, since their address cannot be guessed.
-- **YouTube blocking**: YouTube often blocks servers ("Sign in to confirm you're not a bot"). The app tries IPv6, then IPv4, then the cookie of a YouTube account, which is pasted in the Account page and tested before being saved. Use a secondary account, as YouTube may suspend it. The cookie needs the login to be enabled. It is stored unencrypted in the `config` volume and never displayed again.
+- **Accounts** (optional): the first visit asks for an administrator account. Administrators add and remove accounts, reset passwords, and manage the YouTube cookie. Sessions last a year. Links to finished files still work without signing in, since their address cannot be guessed.
+- **YouTube blocking**: YouTube often blocks servers ("Sign in to confirm you're not a bot"). The app tries IPv6, then IPv4, then the cookie of a YouTube account, which an administrator pastes in the Account page, and which is tested before being saved. Use a secondary account, as YouTube may suspend it. The cookie needs accounts to be enabled. It is stored unencrypted in the `config` volume and never displayed again.
 - **Preview**: title, thumbnail, duration and estimated size of the link.
 - **Clips**: tick "Cut a clip" and set a start and an end. For MP4, only that part is downloaded and it is cut without re-encoding, so older players may show a few extra seconds at the start.
 - **Chat notifications** (optional): a kChat or Mattermost message for each finished download, with the title, size, original link and a link to the file, which works until the file expires. No visitor information is included.
-- **Fair queue**: 3 downloads at a time overall and 1 per visitor, with up to 30 per visitor including those waiting. Visitors take turns, so a long list does not block the others. A visitor is an IPv4 address or an IPv6 /64 network, read from the `X-Real-IP` header set by Apache.
+- **Fair queue**: 3 downloads at a time overall and 1 per visitor, with up to 30 per visitor including those waiting. Visitors take turns, so a long list does not block the others. A visitor is an account or, without accounts, an IPv4 address or an IPv6 /64 network, read from the `X-Real-IP` header set by Apache.
 - **Android sharing**: open the site in Chrome, then ⋮ menu > "Add to Home screen" > "Install". The app then appears in the Share menu.
 - **iPhone sharing**: in the Shortcuts app, create a shortcut and turn on "Show in Share Sheet" (URL type). Add a "URL Encode" action on the shortcut input, then "Open URLs" with `https://yt.example.com/?url=` followed by the encoded text.
 
@@ -69,7 +69,9 @@ Replace `yt.example.com` with your own domain, here and in `deploy/yt.example.co
    KUMA_PUSH_URL=https://kuma.example.com/api/push/...
    ```
 
-   To require a password, add `SITE_PASSWORD=...` (8 characters or more) to `.env`. It is only read the first time: change it later in the Account page. If you forget it, run `docker exec yt rm /config/auth.json`, then `docker compose up -d --force-recreate` to start again from `.env`.
+   To require an account, add `SETUP_CODE=...` to `.env`, with a long random value such as the output of `openssl rand -hex 16`. Then open `https://yt.example.com/#code=...` to create the administrator. The code protects the site until then, and is useless afterwards.
+
+   If you forget your password, `docker exec yt python -m app.auth <name>` prints a new one.
 
    The container uses IPv6 when the host has it. This needs Docker 27 or later.
 

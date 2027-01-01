@@ -43,7 +43,8 @@ SITES = {
 DOMAINS = {domain for domains in SITES.values() for domain in domains}
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 
-BLOCKED_ERROR = "YouTube bloque le serveur. Ajoute ou renouvelle le cookie dans la page Compte."
+BLOCKED_ADMIN_ERROR = "YouTube bloque le serveur. Ajoute ou renouvelle le cookie dans la page Compte."
+BLOCKED_USER_ERROR = "YouTube bloque le serveur. Préviens un administrateur du site."
 SITE_BLOCKED_ERROR = "Le site bloque temporairement le serveur. Réessaie plus tard."
 GENERIC_ERROR = "Le téléchargement a échoué."
 LIVE_ERROR = "Les directs et les vidéos à venir ne sont pas pris en charge."

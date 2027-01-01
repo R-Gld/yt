@@ -8,10 +8,13 @@
     <a href="?lang=__OTHER_LANG__" hreflang="__OTHER_LANG__" lang="__OTHER_LANG__">__OTHER_LANG_NAME__</a>
   </header>
   <form id="form">
-    <input type="text" name="username" autocomplete="username" value="yt" hidden>
+    <div>
+      <label for="name">[[Nom d'utilisateur]]</label>
+      <input id="name" type="text" required autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32" autofocus>
+    </div>
     <div>
       <label for="password">[[Mot de passe]]</label>
-      <input id="password" type="password" required autofocus autocomplete="current-password">
+      <input id="password" type="password" required autocomplete="current-password">
     </div>
     <button id="submit">[[Se connecter]]</button>
   </form>
@@ -29,7 +32,7 @@ $("form").addEventListener("submit", async event => {
   try {
     const response = await fetch("/api/login", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password: $("password").value }),
+      body: JSON.stringify({ name: $("name").value, password: $("password").value }),
     });
     if (response.ok) return location.reload();   // garde un lien reçu par /?url=…
     $("error").textContent = (await response.json()).error;
